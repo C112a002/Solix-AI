@@ -3,7 +3,7 @@
 // 模型檔案由 Transformers.js 自己用 Cache API 快取，這裡不攔截跨網域請求，
 // 避免把上百 MB 的模型下載捲進 Service Worker。
 
-const CACHE_NAME = "solix-shell-v11";
+const CACHE_NAME = "solix-shell-v12";
 const SHELL_FILES = [
   "./",
   "./index.html",

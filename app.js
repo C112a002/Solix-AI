@@ -12,7 +12,7 @@ const MODELS = [
     // q8 dynamic 量化在 WebGPU 上不支援（MatMulInteger），直接用 CPU 載入，
     // 避免 WebGPU 失敗後降級重試把手機記憶體吃爆
     wasmOnly: true,
-    expectedBytes: 135 * 1024 * 1024,
+    expectedBytes: 131 * 1024 * 1024,
     modelId: "solov-v1",
     desc: "自製無審查超輕量模型：SmolLM2-135M 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。適合簡單函式範例與英文 coding 問答，中文不穩定，產出程式碼請人工檢查。",
     params: "135M",
@@ -1362,7 +1362,9 @@ function onWorkerMessage(event) {
     setLoadProgress(
       msg.percent,
       msg.total > 0
-        ? `下載中 ${formatMB(msg.loaded)} / ${formatMB(msg.total)}（${msg.percent.toFixed(0)}%）${fileName ? ` · ${fileName}` : ""}`
+        ? msg.percent >= 99
+          ? "下載完成，正在初始化模型（手機可能需要一兩分鐘）…"
+          : `下載中 ${formatMB(msg.loaded)} / ${formatMB(msg.total)}（${msg.percent.toFixed(0)}%）${fileName ? ` · ${fileName}` : ""}`
         : "準備下載模型…"
     );
   } else if (msg.type === "fallback") {
