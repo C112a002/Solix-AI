@@ -1,0 +1,74 @@
+name: Build Windows x64 exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "desktop/solix_desktop.py"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install onnxruntime tokenizers numpy pyinstaller
+
+      - name: Assemble model files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/model | Out-Null
+          Copy-Item models/solov-v1/onnx/model_quantized.onnx desktop/model/
+          Copy-Item models/solov-v1/tokenizer.json desktop/model/
+          $chunks = @(
+            "models/solov-v1/onnx/model_quantized.onnx_data",
+            "models/solov-v1/onnx/model_quantized.onnx_data_1",
+            "models/solov-v1/onnx/model_quantized.onnx_data_2",
+            "models/solov-v1/onnx/model_quantized.onnx_data_3",
+            "models/solov-v1/onnx/model_quantized.onnx_data_4",
+            "models/solov-v1/onnx/model_quantized.onnx_data_5"
+          )
+          $out = [System.IO.File]::Create("desktop/model/model_quantized.onnx_data")
+          foreach ($c in $chunks) {
+            $bytes = [System.IO.File]::ReadAllBytes($c)
+            $out.Write($bytes, 0, $bytes.Length)
+          }
+          $out.Close()
+          Get-ChildItem desktop/model
+
+      - name: Build exe
+        run: >
+          pyinstaller --onefile --name SolixAI
+          --add-data "desktop/model;model"
+          desktop/solix_desktop.py
+
+      - name: Smoke test exe (CLI)
+        shell: pwsh
+        run: |
+          "Write Python code to reverse a string." | .\dist\SolixAI.exe --cli
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SolixAI-windows-x64
+          path: dist/SolixAI.exe
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view windows-v1 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows-v1 dist/SolixAI.exe --title "Solix AI Windows x64 桌面版" --notes "Windows x64 桌面版 exe，內含 Solov v1 索洛夫 AI（無審查）模型與原生 ONNX Runtime 推理，免安裝、免網路。直接執行開啟聊天視窗，或加 --cli 用命令列模式。"
+          } else {
+            gh release upload windows-v1 dist/SolixAI.exe --clobber
+          }
