@@ -3,161 +3,258 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Solix AI — 跑在你裝置上的超輕量 AI</title>
-  <meta name="description" content="Solix AI 是純前端的裝置端 AI 聊天網站：使用 Transformers.js 在瀏覽器本地執行超輕量語言模型，免後端、免 API Key、資料不離開裝置，支援 WebGPU 加速與離線使用。">
-  <meta name="theme-color" content="#0b1220">
+  <title>Solix AI</title>
+  <meta name="description" content="Solix AI：跑在你自己裝置上的超輕量 AI。純前端、免後端、免 API Key，模型在瀏覽器本地執行，支援 WebGPU 加速與離線使用。">
+  <meta name="theme-color" content="#f7f7f5">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Solix AI">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./styles.css">
+  <script>
+    // 在繪製前先套用主題，避免閃爍
+    (function () {
+      try {
+        var saved = localStorage.getItem("solix-theme") || "system";
+        var dark = saved === "dark" ||
+          (saved === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.themePref = saved;
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
 </head>
 <body>
-  <div class="bg-orb orb-a" aria-hidden="true"></div>
-  <div class="bg-orb orb-b" aria-hidden="true"></div>
+  <div id="app" class="app">
+    <!-- 側邊欄 -->
+    <aside id="sidebar" class="sidebar" aria-label="對話列表">
+      <div class="sidebar-head">
+        <div class="brand">
+          <img src="./icon.svg" alt="" width="30" height="30">
+          <span>Solix AI</span>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn only-mobile" type="button" aria-label="關閉側邊欄"></button>
+      </div>
 
-  <header class="topbar">
-    <div class="brand">
-      <img class="brand-icon" src="./icon.svg" alt="" width="40" height="40">
-      <div>
-        <p class="brand-name">Solix AI</p>
-        <p class="brand-sub">裝置端超輕量 AI</p>
+      <button id="newChatBtn" class="new-chat-btn" type="button">
+        <span class="btn-icon" data-icon="pen"></span>新對話
+        <kbd>Ctrl+Shift+O</kbd>
+      </button>
+
+      <label class="search-box">
+        <span class="btn-icon" data-icon="search"></span>
+        <input id="searchInput" type="search" placeholder="搜尋對話" autocomplete="off">
+      </label>
+
+      <nav id="convList" class="conv-list" aria-label="歷史對話"></nav>
+
+      <div class="sidebar-foot">
+        <div class="device-line">
+          <span id="backendDot" class="dot dot-wait"></span>
+          <span id="backendText">偵測裝置中…</span>
+          <span id="netText" class="net-text"></span>
+        </div>
+        <button id="installBtn" class="side-link" type="button" hidden>
+          <span class="btn-icon" data-icon="download"></span>安裝到主畫面
+        </button>
+        <button id="openSettingsBtn" class="side-link" type="button">
+          <span class="btn-icon" data-icon="settings"></span>設定
+        </button>
+        <a class="side-link" href="https://github.com/C112a002/Solix-AI" target="_blank" rel="noopener">
+          <span class="btn-icon" data-icon="github"></span>GitHub 原始碼
+        </a>
+      </div>
+    </aside>
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- 主區 -->
+    <main class="main">
+      <header class="topbar">
+        <button id="openSidebarBtn" class="icon-btn only-mobile" type="button" aria-label="開啟側邊欄"></button>
+        <div class="topbar-title">
+          <span id="chatTitle">新對話</span>
+          <span id="modelStatusText" class="model-status"></span>
+        </div>
+        <div class="topbar-actions">
+          <button id="themeBtn" class="icon-btn" type="button" aria-label="切換深色／淺色"></button>
+          <button id="exportBtn" class="icon-btn" type="button" aria-label="匯出此對話"></button>
+          <button id="newChatBtn2" class="icon-btn" type="button" aria-label="新對話"></button>
+        </div>
+      </header>
+
+      <div id="chatScroll" class="chat-scroll">
+        <div id="chatInner" class="chat-inner">
+          <section id="welcome" class="welcome">
+            <img src="./icon.svg" alt="" width="54" height="54" class="welcome-icon">
+            <h1>有什麼可以幫你的嗎？</h1>
+            <p class="welcome-sub">
+              我是 Solix AI，模型直接跑在你的裝置上，不需要後端與 API Key，
+              對話不會離開這台裝置。在下方輸入框選擇模型，第一次使用會先下載模型。
+            </p>
+            <div id="suggestions" class="suggestions"></div>
+          </section>
+          <div id="messages" class="messages" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div id="loadBanner" class="load-banner" hidden>
+          <div class="load-banner-text">
+            <span id="loadBannerTitle">模型尚未載入</span>
+            <span id="loadBannerSub"></span>
+          </div>
+          <button id="loadBannerBtn" class="primary-btn small" type="button">載入模型</button>
+          <div class="load-progress"><div id="loadProgressBar"></div></div>
+        </div>
+
+        <form id="composer" class="composer">
+          <div id="attachmentChips" class="attachment-chips"></div>
+          <label class="sr-only" for="chatInput">輸入訊息</label>
+          <textarea id="chatInput" rows="1" maxlength="20000"
+            placeholder="傳訊息給 Solix AI"></textarea>
+
+          <div class="composer-toolbar">
+            <div class="toolbar-left">
+              <div class="popover-anchor">
+                <button id="plusBtn" class="round-btn" type="button" aria-label="更多功能" aria-haspopup="menu"></button>
+                <div id="plusMenu" class="popover menu-popover" role="menu" hidden>
+                  <button type="button" class="menu-item" id="attachBtn">
+                    <span class="btn-icon" data-icon="file"></span>
+                    <span>附加文字檔<small>.txt / .md / .json / .csv，內容只在本機讀取</small></span>
+                  </button>
+                  <button type="button" class="menu-item" id="systemPromptBtn">
+                    <span class="btn-icon" data-icon="sparkles"></span>
+                    <span>自訂系統提示<small>設定 AI 的角色與回答方式</small></span>
+                  </button>
+                  <button type="button" class="menu-item" id="genSettingsBtn">
+                    <span class="btn-icon" data-icon="sliders"></span>
+                    <span>生成設定<small>創意程度、回覆長度、閒置卸載</small></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="popover-anchor">
+                <button id="modelBtn" class="model-btn" type="button" aria-haspopup="listbox">
+                  <span id="modelBtnDot" class="dot dot-wait"></span>
+                  <span id="modelBtnName">選擇模型</span>
+                  <span class="btn-icon chevron" data-icon="chevron"></span>
+                </button>
+                <div id="modelMenu" class="popover model-popover" role="listbox" aria-label="選擇模型" hidden>
+                  <p class="popover-title">裝置端模型</p>
+                  <div id="modelOptions"></div>
+                  <div class="model-menu-foot">
+                    <p id="modelMenuStatus" class="model-menu-status"></p>
+                    <div class="model-menu-actions">
+                      <button id="loadBtn" class="primary-btn small" type="button">載入模型</button>
+                      <button id="unloadBtn" class="ghost-btn small" type="button">卸載</button>
+                      <button id="clearCacheBtn" class="ghost-btn small" type="button">清除快取</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="toolbar-right">
+              <span id="charCount" class="char-count"></span>
+              <button id="micBtn" class="round-btn" type="button" aria-label="語音輸入" hidden></button>
+              <button id="stopBtn" class="send-btn stop" type="button" aria-label="停止生成" hidden></button>
+              <button id="sendBtn" class="send-btn" type="submit" aria-label="送出" disabled></button>
+            </div>
+          </div>
+        </form>
+        <p class="composer-note">Solix AI 是裝置端小模型，可能會出錯，重要資訊請再查證。對話只儲存在這台裝置的瀏覽器裡。</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- 設定 -->
+  <div id="settingsModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-head">
+        <h2 id="settingsTitle">設定</h2>
+        <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="關閉設定"></button>
+      </div>
+      <div class="modal-body">
+        <section>
+          <h3>外觀</h3>
+          <div class="segmented" id="themeSegmented" role="radiogroup" aria-label="主題">
+            <button type="button" data-theme-pref="system">跟隨系統</button>
+            <button type="button" data-theme-pref="light">淺色</button>
+            <button type="button" data-theme-pref="dark">深色</button>
+          </div>
+        </section>
+
+        <section>
+          <h3>生成</h3>
+          <label class="field">
+            <span>創意程度（temperature）：<output id="tempOut">0.7</output></span>
+            <input id="tempInput" type="range" min="0" max="1.2" step="0.1" value="0.7">
+            <small>0 最穩定、越高越發散。小模型建議 0.5～0.8。</small>
+          </label>
+          <label class="field">
+            <span>最長回覆長度</span>
+            <select id="maxTokensInput">
+              <option value="128">短（128 tokens）</option>
+              <option value="256" selected>中（256 tokens）</option>
+              <option value="512">長（512 tokens，較慢）</option>
+            </select>
+          </label>
+          <label class="field check-field">
+            <input id="idleUnloadInput" type="checkbox" checked>
+            <span>閒置 10 分鐘自動卸載模型，釋放記憶體</span>
+          </label>
+        </section>
+
+        <section>
+          <h3>自訂系統提示</h3>
+          <label class="field">
+            <textarea id="systemPromptInput" rows="3" maxlength="2000"
+              placeholder="留空使用模型預設。例如：你是一位耐心的老師，用簡單的例子解釋事情。"></textarea>
+            <small>會套用到之後的每一次回覆。</small>
+          </label>
+        </section>
+
+        <section>
+          <h3>你的裝置</h3>
+          <dl class="device-grid">
+            <div><dt>運算後端</dt><dd id="devBackend">偵測中…</dd></div>
+            <div><dt>WebGPU</dt><dd id="devWebgpu">偵測中…</dd></div>
+            <div><dt>裝置記憶體</dt><dd id="devMemory">—</dd></div>
+            <div><dt>CPU 核心</dt><dd id="devCores">—</dd></div>
+          </dl>
+          <p id="recommendText" class="hint"></p>
+        </section>
+
+        <section>
+          <h3>資料</h3>
+          <div class="data-actions">
+            <button id="exportAllBtn" class="ghost-btn" type="button">匯出全部對話（JSON）</button>
+            <button id="importBtn" class="ghost-btn" type="button">匯入對話（JSON）</button>
+            <button id="clearAllBtn" class="ghost-btn danger" type="button">刪除全部對話</button>
+          </div>
+          <p class="hint">對話只存在這台裝置的瀏覽器（localStorage），不會上傳到任何伺服器。</p>
+        </section>
+
+        <section>
+          <h3>關於</h3>
+          <p class="hint">
+            Solix AI 使用 Transformers.js 在瀏覽器本地執行量化小模型（SmolLM2、Qwen2.5，皆 Apache-2.0）。
+            第一次載入需下載模型（約 140 MB～1.5 GB，建議 Wi-Fi），之後快取在瀏覽器可離線使用。
+            小模型適合短回答、摘要、翻譯與簡單問答；4～6 GB RAM 裝置建議用 360M 以下模型。
+          </p>
+        </section>
       </div>
     </div>
-    <div class="topbar-actions">
-      <span id="netBadge" class="badge badge-ok">線上</span>
-      <button id="installBtn" class="btn btn-ghost btn-small" type="button" hidden>安裝到主畫面</button>
-    </div>
-  </header>
+  </div>
 
-  <main class="layout">
-    <section class="hero">
-      <h1>AI 直接跑在你的裝置上</h1>
-      <p class="hero-text">
-        不需要後端、不需要 API Key，你輸入的內容不會離開這台裝置。
-        第一次使用會下載一次小模型並快取在瀏覽器裡，之後就能離線聊天。
-      </p>
-      <ul class="hero-points">
-        <li>WebGPU 加速，無支援時自動降級 WASM（CPU）</li>
-        <li>0.1B～1.5B 量化小模型，依裝置能力自由切換</li>
-        <li>PWA：可加入主畫面，像 App 一樣開啟</li>
-      </ul>
-    </section>
-
-    <section class="card" aria-labelledby="deviceTitle">
-      <div class="card-head">
-        <h2 id="deviceTitle">你的裝置</h2>
-        <span id="backendBadge" class="badge">偵測中…</span>
-      </div>
-      <dl class="device-grid">
-        <div><dt>運算後端</dt><dd id="devBackend">偵測中…</dd></div>
-        <div><dt>WebGPU</dt><dd id="devWebgpu">偵測中…</dd></div>
-        <div><dt>裝置記憶體</dt><dd id="devMemory">—</dd></div>
-        <div><dt>CPU 核心</dt><dd id="devCores">—</dd></div>
-      </dl>
-      <p id="recommendText" class="hint"></p>
-    </section>
-
-    <section class="card" aria-labelledby="modelTitle">
-      <div class="card-head">
-        <h2 id="modelTitle">選擇模型</h2>
-        <span class="hint">第一次載入需下載，建議使用 Wi-Fi</span>
-      </div>
-      <div id="modelList" class="model-list" role="radiogroup" aria-label="模型選擇"></div>
-
-      <div class="load-panel">
-        <div class="load-info">
-          <p id="loadSummary" class="load-summary">尚未載入模型</p>
-          <p id="loadStatus" class="hint" role="status" aria-live="polite">選好模型後，按「載入模型」開始下載並初始化。</p>
-        </div>
-        <div class="progress" aria-hidden="true">
-          <div id="progressBar" class="progress-bar"></div>
-        </div>
-        <p id="progressText" class="progress-text"></p>
-        <div class="load-actions">
-          <button id="loadBtn" class="btn btn-primary" type="button">載入模型</button>
-          <button id="unloadBtn" class="btn btn-ghost" type="button" disabled>卸載模型</button>
-          <button id="clearCacheBtn" class="btn btn-ghost" type="button">清除模型快取</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="card chat-card" aria-labelledby="chatTitle">
-      <div class="card-head">
-        <h2 id="chatTitle">開始聊天</h2>
-        <button id="clearChatBtn" class="btn btn-ghost btn-small" type="button">清除對話</button>
-      </div>
-
-      <div id="chatLog" class="chat-log" aria-live="polite">
-        <div class="msg msg-assistant">
-          <div class="msg-meta">Solix AI</div>
-          <div class="msg-body">你好！先在上方選一個模型並載入，載入完成後就可以在這裡跟我聊天。所有運算都在你的裝置上進行。</div>
-        </div>
-      </div>
-
-      <div class="chips" aria-label="範例問題">
-        <button class="chip" type="button" data-prompt="用一句話解釋什麼是 WebGPU">用一句話解釋 WebGPU</button>
-        <button class="chip" type="button" data-prompt="把下面這段話摘要成三個重點：裝置端 AI 把模型直接放在手機或電腦上執行，不需要把資料傳到雲端，因此隱私更好、離線也能用；代價是模型必須夠小，能力不如大型雲端模型，第一次使用還要先下載模型。">摘要一段文字</button>
-        <button class="chip" type="button" data-prompt="把這句話翻譯成英文：今天天氣很好，我們一起去公園散步吧。">翻譯成英文</button>
-        <button class="chip" type="button" data-prompt="寫一首四行短詩，主題是星空與海洋。">寫一首短詩</button>
-      </div>
-
-      <form id="chatForm" class="composer">
-        <label class="sr-only" for="chatInput">輸入訊息</label>
-        <textarea id="chatInput" rows="2" maxlength="4000" placeholder="輸入訊息…（Enter 送出，Shift+Enter 換行）" disabled></textarea>
-        <div class="composer-actions">
-          <button id="stopBtn" class="btn btn-danger" type="button" hidden>停止生成</button>
-          <button id="sendBtn" class="btn btn-primary" type="submit" disabled>送出</button>
-        </div>
-      </form>
-      <p id="genStats" class="hint gen-stats"></p>
-    </section>
-
-    <section class="card" aria-labelledby="settingsTitle">
-      <div class="card-head"><h2 id="settingsTitle">生成設定</h2></div>
-      <div class="settings-grid">
-        <label class="setting">
-          <span>創意程度（temperature）：<output id="tempOut">0.7</output></span>
-          <input id="tempInput" type="range" min="0" max="1.2" step="0.1" value="0.7">
-          <small>0 最穩定、越高越發散。小模型建議 0.5～0.8。</small>
-        </label>
-        <label class="setting">
-          <span>最長回覆長度</span>
-          <select id="maxTokensInput">
-            <option value="128">短（128 tokens）</option>
-            <option value="256" selected>中（256 tokens）</option>
-            <option value="512">長（512 tokens，較慢）</option>
-          </select>
-          <small>手機上建議短～中，生成更快也更省電。</small>
-        </label>
-        <label class="setting setting-check">
-          <input id="idleUnloadInput" type="checkbox" checked>
-          <span>閒置 10 分鐘自動卸載模型（釋放記憶體，下次載入會用快取）</span>
-        </label>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="notesTitle">
-      <div class="card-head"><h2 id="notesTitle">使用前先知道</h2></div>
-      <ul class="notes">
-        <li><strong>第一次要下載模型：</strong>依模型約 140 MB～1.5 GB，建議在 Wi-Fi 下進行；下載後會快取，之後開啟快很多，也能離線使用。</li>
-        <li><strong>小模型能力有限：</strong>適合短回答、摘要、翻譯與簡單問答，可能會一本正經地說錯話，重要資訊請再查證。</li>
-        <li><strong>速度看硬體：</strong>有 WebGPU 的裝置明顯較快；沒有時會用 CPU（WASM），中低階手機可能只有每秒幾個 token。</li>
-        <li><strong>記憶體：</strong>4～6 GB RAM 的裝置建議用 360M 以下的模型，避免分頁被系統強制關閉。</li>
-        <li><strong>隱私：</strong>對話只存在這個分頁的記憶體裡，重新整理就不保留；模型檔案是唯一會下載的東西。</li>
-        <li><strong>加入主畫面：</strong>Android Chrome 可用上方「安裝到主畫面」；iPhone Safari 請用分享選單的「加入主畫面」。</li>
-      </ul>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <p>Solix AI · 以 <a href="https://github.com/huggingface/transformers.js" rel="noopener">Transformers.js</a> 在瀏覽器本地推理 ·
-      模型：SmolLM2（Apache-2.0）、Qwen2.5（Apache-2.0）·
-      <a href="https://github.com/C112a002/Solix-AI" rel="noopener">GitHub 原始碼</a></p>
-  </footer>
+  <input id="fileInput" type="file" accept=".txt,.md,.markdown,.json,.csv,.log,text/plain,text/markdown,application/json,text/csv" hidden>
+  <input id="importInput" type="file" accept=".json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="./app.js"></script>
 </body>

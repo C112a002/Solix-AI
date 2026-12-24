@@ -1,5 +1,6 @@
-// Solix AI 主程式：裝置偵測、模型選擇、聊天介面
-// 推理本身在 worker.js 執行（Transformers.js + WebGPU/WASM），對話不離開裝置。
+// Solix AI 主程式
+// 介面：ChatGPT / Claude 風格的簡潔聊天版面，模型在輸入框內選擇。
+// 推理在 worker.js 執行（Transformers.js + WebGPU/WASM），對話只存在本機。
 
 const MODELS = [
   {
@@ -7,13 +8,12 @@ const MODELS = [
     name: "SmolLM2-135M",
     tag: "最輕量",
     modelId: "HuggingFaceTB/SmolLM2-135M-Instruct",
-    desc: "下載最小、速度最快，適合低階手機先試水溫。以英文為主，中文能力有限。",
-    params: "135M 參數",
+    desc: "下載最小、速度最快，適合低階手機。以英文為主。",
+    params: "135M",
     webgpuDtype: "q4",
     wasmDtype: "q8",
     sizeWebgpu: "約 184 MB",
     sizeWasm: "約 139 MB",
-    lang: "英文為主",
     system:
       "You are Solix AI, a helpful assistant running entirely on the user's device. Answer concisely. If the user writes in Traditional Chinese, reply in Traditional Chinese as best you can. If you are unsure, say so instead of making things up.",
   },
@@ -22,13 +22,12 @@ const MODELS = [
     name: "SmolLM2-360M",
     tag: "輕量平衡",
     modelId: "HuggingFaceTB/SmolLM2-360M-Instruct",
-    desc: "體積與品質的平衡點，手機上相對順暢。以英文為主，簡單中文可試。",
-    params: "360M 參數",
+    desc: "體積與品質的平衡點，手機上相對順暢。以英文為主。",
+    params: "360M",
     webgpuDtype: "q4",
     wasmDtype: "q8",
     sizeWebgpu: "約 390 MB",
     sizeWasm: "約 367 MB",
-    lang: "英文為主",
     system:
       "You are Solix AI, a helpful assistant running entirely on the user's device. Answer concisely. If the user writes in Traditional Chinese, reply in Traditional Chinese as best you can. If you are unsure, say so instead of making things up.",
   },
@@ -37,13 +36,12 @@ const MODELS = [
     name: "Qwen2.5-0.5B",
     tag: "中文推薦",
     modelId: "onnx-community/Qwen2.5-0.5B-Instruct",
-    desc: "中文表現明顯較好，適合繁體中文問答、摘要與翻譯。下載較大，建議有 WebGPU 或中高階裝置。",
-    params: "0.5B 參數",
+    desc: "中文表現較好，適合繁體中文問答、摘要與翻譯。",
+    params: "0.5B",
     webgpuDtype: "q4",
     wasmDtype: "q8",
     sizeWebgpu: "約 786 MB",
     sizeWasm: "約 512 MB",
-    lang: "中文較佳",
     system:
       "你是 Solix AI，一個完全在使用者裝置上執行的助理。請用繁體中文簡潔、清楚地回答；不確定時直接說明，不要捏造事實。",
   },
@@ -52,54 +50,83 @@ const MODELS = [
     name: "Qwen2.5-1.5B",
     tag: "進階",
     modelId: "onnx-community/Qwen2.5-1.5B-Instruct",
-    desc: "四個模型裡最聰明、中文最好，但下載超過 1 GB，只建議旗艦手機或電腦使用。",
-    params: "1.5B 參數",
+    desc: "最聰明、中文最好，但下載超過 1 GB，只建議旗艦手機或電腦。",
+    params: "1.5B",
     webgpuDtype: "q4f16",
     webgpuDtypeNoF16: "q4",
     wasmDtype: "uint8",
     sizeWebgpu: "約 1.1～1.7 GB",
     sizeWasm: "約 1.5 GB",
-    lang: "中文最佳",
     system:
       "你是 Solix AI，一個完全在使用者裝置上執行的助理。請用繁體中文簡潔、清楚地回答；不確定時直接說明，不要捏造事實。",
   },
 ];
 
-const $ = (id) => document.getElementById(id);
-const els = {
-  netBadge: $("netBadge"),
-  installBtn: $("installBtn"),
-  backendBadge: $("backendBadge"),
-  devBackend: $("devBackend"),
-  devWebgpu: $("devWebgpu"),
-  devMemory: $("devMemory"),
-  devCores: $("devCores"),
-  recommendText: $("recommendText"),
-  modelList: $("modelList"),
-  loadSummary: $("loadSummary"),
-  loadStatus: $("loadStatus"),
-  progressBar: $("progressBar"),
-  progressText: $("progressText"),
-  loadBtn: $("loadBtn"),
-  unloadBtn: $("unloadBtn"),
-  clearCacheBtn: $("clearCacheBtn"),
-  chatLog: $("chatLog"),
-  chatForm: $("chatForm"),
-  chatInput: $("chatInput"),
-  sendBtn: $("sendBtn"),
-  stopBtn: $("stopBtn"),
-  clearChatBtn: $("clearChatBtn"),
-  genStats: $("genStats"),
-  tempInput: $("tempInput"),
-  tempOut: $("tempOut"),
-  maxTokensInput: $("maxTokensInput"),
-  idleUnloadInput: $("idleUnloadInput"),
+const SUGGESTIONS = [
+  { icon: "bulb", title: "解釋一個概念", sub: "用一句話解釋 WebGPU", prompt: "用一句話解釋什麼是 WebGPU" },
+  { icon: "doc", title: "摘要文字", sub: "把一段話整理成重點", prompt: "把下面這段話摘要成三個重點：裝置端 AI 把模型直接放在手機或電腦上執行，不需要把資料傳到雲端，因此隱私更好、離線也能用；代價是模型必須夠小，能力不如大型雲端模型，第一次使用還要先下載模型。" },
+  { icon: "globe", title: "翻譯", sub: "中文翻成英文", prompt: "把這句話翻譯成英文：今天天氣很好，我們一起去公園散步吧。" },
+  { icon: "pen", title: "寫作", sub: "寫一首四行短詩", prompt: "寫一首四行短詩，主題是星空與海洋。" },
+  { icon: "code", title: "寫程式", sub: "JavaScript 範例", prompt: "用 JavaScript 寫一個函式，把陣列裡的數字加總，並簡單說明。" },
+  { icon: "sparkles", title: "出點子", sub: "週末活動建議", prompt: "給我三個適合週末下午、不用花太多錢的活動點子。" },
+];
+
+const ICONS = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09c.24.7.86 1.24 1.55 1.51.6.23 1.28.1 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.7.86 1.24 1.55 1.51H21a2 2 0 1 1 0 4h-.09c-.7.24-1.24.86-1.51 1.55Z"/>',
+  download: '<path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5"/><path d="M4 19h16"/>',
+  github: '<path d="M12 3a9 9 0 0 0-2.85 17.54c.45.08.62-.2.62-.43v-1.53c-2.5.55-3.03-1.2-3.03-1.2-.41-1.04-1-1.32-1-1.32-.82-.56.06-.55.06-.55.9.06 1.38.93 1.38.93.8 1.38 2.1.98 2.62.75.08-.58.31-.98.57-1.2-2-.23-4.1-1-4.1-4.45 0-.98.35-1.79.93-2.42-.1-.23-.4-1.14.08-2.38 0 0 .76-.24 2.48.92a8.6 8.6 0 0 1 4.52 0c1.72-1.16 2.48-.92 2.48-.92.48 1.24.18 2.15.08 2.38.58.63.93 1.44.93 2.42 0 3.46-2.1 4.22-4.11 4.44.32.28.61.83.61 1.67v2.48c0 .24.16.52.63.43A9 9 0 0 0 12 3Z"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  arrowUp: '<path d="M12 19V5m0 0-6 6m6-6 6 6"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  check: '<path d="m4.5 12.5 5 5 10-11"/>',
+  trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 3v4h-4"/>',
+  volume: '<path d="M4 10v4h3.5L12 18V6l-4.5 4H4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
+  file: '<path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4"/>',
+  sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="18" cy="17" r="2.2"/>',
+  sparkles: '<path d="M12 4l1.7 4.6L18.5 10l-4.8 1.4L12 16l-1.7-4.6L5.5 10l4.8-1.4Z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8L19 21.5l-.8-2.2-2.2-.8 2.2-.8Z"/>',
+  bulb: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 1 3.6 10.8c-.6.5-1 1-1.1 2.2h-5c-.1-1.2-.5-1.7-1.1-2.2A6 6 0 0 1 12 3Z"/>',
+  doc: '<path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/>',
+  code: '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>',
 };
+
+function icon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+}
+
+const $ = (id) => document.getElementById(id);
+const els = {};
+[
+  "sidebar", "sidebarBackdrop", "openSidebarBtn", "closeSidebarBtn", "newChatBtn",
+  "newChatBtn2", "searchInput", "convList", "backendDot", "backendText", "netText",
+  "installBtn", "openSettingsBtn", "chatTitle", "modelStatusText", "themeBtn",
+  "exportBtn", "chatScroll", "welcome", "suggestions", "messages", "loadBanner",
+  "loadBannerTitle", "loadBannerSub", "loadBannerBtn", "loadProgressBar", "composer",
+  "attachmentChips", "chatInput", "plusBtn", "plusMenu", "attachBtn", "systemPromptBtn",
+  "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
+  "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
+  "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput",
+  "systemPromptInput", "devBackend", "devWebgpu", "devMemory", "devCores",
+  "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
+  "importInput", "toast",
+].forEach((id) => (els[id] = $(id)));
 
 const state = {
   webgpu: false,
   shaderF16: false,
   deviceMemory: null,
+  recommendedId: null,
   selectedId: null,
   loadedId: null,
   loadedDevice: null,
@@ -107,15 +134,20 @@ const state = {
   loading: false,
   generating: false,
   worker: null,
-  history: [], // {role, content}，只存在記憶體，重新整理即消失
-  currentBubble: null,
-  currentText: "",
+  conversations: [],
+  activeId: null,
+  attachments: [],
+  pendingSend: null,
+  streamEl: null,
+  streamText: "",
+  streamConvId: null,
   idleTimer: null,
+  recognition: null,
+  speakingBtn: null,
 };
 
-function modelById(id) {
-  return MODELS.find((m) => m.id === id);
-}
+const modelById = (id) => MODELS.find((m) => m.id === id);
+const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
 
 function plannedBackend(model) {
   if (state.webgpu) {
@@ -134,7 +166,501 @@ function formatMB(bytes) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
 }
 
-/* ---------- 裝置偵測與推薦 ---------- */
+let toastTimer = null;
+function toast(text) {
+  els.toast.textContent = text;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (els.toast.hidden = true), 2600);
+}
+
+/* ---------- Markdown（安全子集，先跳脫 HTML 再套格式） ---------- */
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+}
+
+function inlineMd(s) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+
+function renderMarkdown(text) {
+  const lines = escapeHtml(text).split("\n");
+  const out = [];
+  let i = 0;
+  let listType = null;
+  const closeList = () => {
+    if (listType) { out.push(`</${listType}>`); listType = null; }
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^```(\w*)\s*$/);
+    if (fence) {
+      closeList();
+      const lang = fence[1] || "code";
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push(
+        `<div class="code-block"><div class="code-head"><span>${lang}</span>` +
+        `<button type="button" class="code-copy">複製</button></div>` +
+        `<pre><code>${buf.join("\n")}</code></pre></div>`
+      );
+      continue;
+    }
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    if (heading) {
+      closeList();
+      const level = heading[1].length;
+      out.push(`<h${level}>${inlineMd(heading[2])}</h${level}>`);
+      i++;
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { closeList(); out.push("<hr>"); i++; continue; }
+    const ul = line.match(/^\s*[-*]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ul || ol) {
+      const type = ul ? "ul" : "ol";
+      if (listType !== type) { closeList(); out.push(`<${type}>`); listType = type; }
+      out.push(`<li>${inlineMd((ul || ol)[1])}</li>`);
+      i++;
+      continue;
+    }
+    closeList();
+    if (/^\s*&gt;\s?/.test(line)) {
+      out.push(`<blockquote>${inlineMd(line.replace(/^\s*&gt;\s?/, ""))}</blockquote>`);
+      i++;
+      continue;
+    }
+    if (line.trim() === "") { i++; continue; }
+    const buf = [line];
+    i++;
+    while (
+      i < lines.length && lines[i].trim() !== "" &&
+      !/^```/.test(lines[i]) && !/^(#{1,4})\s/.test(lines[i]) &&
+      !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+[.)]\s+/.test(lines[i])
+    ) buf.push(lines[i++]);
+    out.push(`<p>${buf.map(inlineMd).join("<br>")}</p>`);
+  }
+  closeList();
+  return out.join("");
+}
+
+function stripMarkdown(text) {
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*`_-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/* ---------- 對話儲存 ---------- */
+
+const CONV_KEY = "solix-conversations-v2";
+
+function saveConversations() {
+  try {
+    localStorage.setItem(CONV_KEY, JSON.stringify(state.conversations));
+  } catch {
+    toast("瀏覽器儲存空間不足，舊對話可能無法保存");
+  }
+}
+
+function loadConversations() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CONV_KEY) || "[]");
+    state.conversations = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    state.conversations = [];
+  }
+  state.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+  state.activeId = state.conversations[0]?.id || null;
+}
+
+function newConversation({ focus = true } = {}) {
+  if (state.generating) { toast("生成中，請先停止再開新對話"); return; }
+  const existingEmpty = state.conversations.find((c) => c.messages.length === 0);
+  if (existingEmpty) {
+    state.activeId = existingEmpty.id;
+  } else {
+    const conv = {
+      id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+      title: "新對話",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: [],
+    };
+    state.conversations.unshift(conv);
+    state.activeId = conv.id;
+    saveConversations();
+  }
+  renderSidebar();
+  renderMessages();
+  closeSidebarMobile();
+  if (focus) els.chatInput.focus({ preventScroll: true });
+}
+
+function groupLabel(ts) {
+  const now = new Date();
+  const d = new Date(ts);
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((startOf(now) - startOf(d)) / 86400000);
+  if (diffDays <= 0) return "今天";
+  if (diffDays === 1) return "昨天";
+  if (diffDays < 7) return "過去 7 天";
+  if (diffDays < 30) return "過去 30 天";
+  return "更早";
+}
+
+function renderSidebar() {
+  const query = els.searchInput.value.trim().toLowerCase();
+  const list = state.conversations.filter((c) => {
+    if (!query) return true;
+    return (
+      c.title.toLowerCase().includes(query) ||
+      c.messages.some((m) => m.content.toLowerCase().includes(query))
+    );
+  });
+  els.convList.innerHTML = "";
+  if (!list.length) {
+    const empty = document.createElement("p");
+    empty.className = "conv-empty";
+    empty.textContent = query ? "找不到符合的對話" : "尚無對話，開始聊聊吧";
+    els.convList.appendChild(empty);
+    return;
+  }
+  let lastGroup = null;
+  for (const conv of list) {
+    const group = groupLabel(conv.updatedAt);
+    if (group !== lastGroup) {
+      lastGroup = group;
+      const label = document.createElement("div");
+      label.className = "conv-group-label";
+      label.textContent = group;
+      els.convList.appendChild(label);
+    }
+    const item = document.createElement("div");
+    item.className = "conv-item" + (conv.id === state.activeId ? " active" : "");
+    item.setAttribute("role", "button");
+    item.tabIndex = 0;
+    item.innerHTML = `
+      <span class="conv-title"></span>
+      <span class="conv-actions">
+        <button type="button" data-act="rename" aria-label="重新命名">${icon("pen")}</button>
+        <button type="button" data-act="delete" aria-label="刪除對話">${icon("trash")}</button>
+      </span>`;
+    item.querySelector(".conv-title").textContent = conv.title;
+    item.title = conv.title;
+    const open = () => {
+      if (state.generating) { toast("生成中，請先停止再切換對話"); return; }
+      state.activeId = conv.id;
+      renderSidebar();
+      renderMessages();
+      closeSidebarMobile();
+    };
+    item.addEventListener("click", open);
+    item.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+    });
+    item.querySelector('[data-act="rename"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      const name = prompt("對話名稱", conv.title);
+      if (name && name.trim()) {
+        conv.title = name.trim().slice(0, 80);
+        saveConversations();
+        renderSidebar();
+        renderHeader();
+      }
+    });
+    item.querySelector('[data-act="delete"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.generating && conv.id === state.activeId) {
+        toast("生成中，請先停止再刪除");
+        return;
+      }
+      if (!confirm(`刪除對話「${conv.title}」？`)) return;
+      state.conversations = state.conversations.filter((c) => c.id !== conv.id);
+      if (state.activeId === conv.id) {
+        state.activeId = state.conversations[0]?.id || null;
+        if (!state.activeId) {
+          saveConversations();
+          newConversation({ focus: false });
+          return;
+        }
+      }
+      saveConversations();
+      renderSidebar();
+      renderMessages();
+    });
+    els.convList.appendChild(item);
+  }
+}
+
+/* ---------- 訊息渲染 ---------- */
+
+function renderHeader() {
+  const conv = activeConv();
+  els.chatTitle.textContent = conv && conv.messages.length ? conv.title : "新對話";
+  updateModelUI();
+}
+
+function scrollToBottom(smooth = true) {
+  requestAnimationFrame(() => {
+    els.chatScroll.scrollTo({
+      top: els.chatScroll.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  });
+}
+
+function actionButton(name, label, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "msg-action";
+  btn.innerHTML = icon(name);
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.addEventListener("click", () => onClick(btn));
+  return btn;
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) {
+      const original = btn.innerHTML;
+      btn.innerHTML = icon("check");
+      setTimeout(() => (btn.innerHTML = original), 1400);
+    }
+    toast("已複製");
+  } catch {
+    toast("複製失敗");
+  }
+}
+
+function speak(text, btn) {
+  if (!("speechSynthesis" in window)) { toast("此瀏覽器不支援朗讀"); return; }
+  if (state.speakingBtn === btn) {
+    speechSynthesis.cancel();
+    state.speakingBtn = null;
+    return;
+  }
+  speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(stripMarkdown(text).slice(0, 1200));
+  utter.lang = "zh-TW";
+  utter.onend = utter.onerror = () => {
+    if (state.speakingBtn === btn) state.speakingBtn = null;
+  };
+  state.speakingBtn = btn;
+  speechSynthesis.speak(utter);
+}
+
+function renderMessages() {
+  const conv = activeConv();
+  renderHeader();
+  els.messages.innerHTML = "";
+  const hasMessages = Boolean(conv?.messages.length);
+  els.welcome.hidden = hasMessages;
+  if (!hasMessages) return;
+
+  conv.messages.forEach((msg, index) => {
+    els.messages.appendChild(buildMessageEl(conv, msg, index));
+  });
+  scrollToBottom(false);
+}
+
+function buildMessageEl(conv, msg, index) {
+  const wrap = document.createElement("div");
+  wrap.className = `msg msg-${msg.role}`;
+  const isLast = index === conv.messages.length - 1;
+
+  if (msg.role === "user") {
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    body.textContent = msg.display || msg.content;
+    wrap.appendChild(body);
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+    actions.appendChild(actionButton("copy", "複製", (btn) => copyText(msg.display || msg.content, btn)));
+    actions.appendChild(actionButton("pen", "編輯並重新送出", () => startEditMessage(wrap, conv, index)));
+    wrap.appendChild(actions);
+    return wrap;
+  }
+
+  const row = document.createElement("div");
+  row.className = "msg-row";
+  row.innerHTML = `<div class="msg-avatar"><img src="./icon.svg" alt="" width="30" height="30"></div>`;
+  const content = document.createElement("div");
+  content.className = "msg-content md";
+  content.innerHTML = renderMarkdown(msg.content);
+  row.appendChild(content);
+  wrap.appendChild(row);
+
+  const actions = document.createElement("div");
+  actions.className = "msg-actions";
+  actions.appendChild(actionButton("copy", "複製", (btn) => copyText(msg.content, btn)));
+  actions.appendChild(actionButton("volume", "朗讀", (btn) => speak(msg.content, btn)));
+  if (isLast) {
+    actions.appendChild(actionButton("refresh", "重新生成", () => regenerate()));
+  }
+  if (msg.stats) {
+    const stats = document.createElement("span");
+    stats.className = "msg-stats";
+    stats.textContent = msg.stats;
+    actions.appendChild(stats);
+  }
+  wrap.appendChild(actions);
+  return wrap;
+}
+
+function startEditMessage(wrap, conv, index) {
+  if (state.generating || state.loading) { toast("請等目前的生成完成"); return; }
+  const msg = conv.messages[index];
+  const original = wrap.innerHTML;
+  wrap.innerHTML = "";
+  const box = document.createElement("div");
+  box.className = "edit-box";
+  const area = document.createElement("textarea");
+  area.rows = 3;
+  area.value = msg.display || msg.content;
+  const actions = document.createElement("div");
+  actions.className = "edit-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ghost-btn small";
+  cancel.textContent = "取消";
+  cancel.addEventListener("click", () => { wrap.innerHTML = original; renderMessages(); });
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "primary-btn small";
+  save.textContent = "送出";
+  save.addEventListener("click", () => {
+    const text = area.value.trim();
+    if (!text) return;
+    conv.messages = conv.messages.slice(0, index);
+    saveConversations();
+    renderMessages();
+    sendMessage(text);
+  });
+  actions.append(cancel, save);
+  box.append(area, actions);
+  wrap.appendChild(box);
+  area.focus();
+}
+
+/* ---------- 模型 UI ---------- */
+
+function modelStatus() {
+  const model = modelById(state.selectedId);
+  if (!model) return { dot: "dot-wait", text: "選擇模型" };
+  if (state.loading) return { dot: "dot-loading", text: `${model.name} 載入中…` };
+  if (state.loadedId === model.id) {
+    return {
+      dot: "dot-ready",
+      text: `${model.name} · ${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} 已就緒`,
+    };
+  }
+  if (state.loadedId) return { dot: "dot-wait", text: `${model.name}（尚未載入）` };
+  return { dot: "dot-wait", text: `${model.name}（尚未載入）` };
+}
+
+function updateModelUI() {
+  const model = modelById(state.selectedId);
+  const status = modelStatus();
+  els.modelBtnName.textContent = model ? model.name : "選擇模型";
+  els.modelBtnDot.className = `dot ${status.dot}`;
+  els.modelStatusText.textContent = status.text;
+
+  const ready = model && state.loadedId === model.id && !state.loading;
+  els.loadBanner.hidden = Boolean(ready);
+  if (model && !ready) {
+    const plan = plannedBackend(model);
+    els.loadBannerTitle.textContent = state.loading
+      ? `正在載入 ${model.name}…`
+      : `${model.name} 尚未載入`;
+    if (!state.loading) {
+      els.loadBannerSub.textContent =
+        `${plan.label} · 第一次需下載 ${plan.size}，之後快取可離線使用` +
+        (state.pendingSend ? " · 載入後會自動送出你的訊息" : "");
+      els.loadProgressBar.style.width = "0%";
+    }
+    els.loadBannerBtn.disabled = state.loading || state.generating;
+    els.loadBannerBtn.textContent = state.loading ? "載入中…" : "載入模型";
+  }
+
+  els.loadBtn.disabled = state.loading || state.generating || Boolean(ready);
+  els.loadBtn.textContent = state.loading ? "載入中…" : ready ? "已載入" : "載入模型";
+  els.unloadBtn.disabled = !state.loadedId || state.loading || state.generating;
+  els.clearCacheBtn.disabled = state.loading || state.generating;
+  renderModelOptions();
+  updateSendButton();
+}
+
+function renderModelOptions() {
+  els.modelOptions.innerHTML = "";
+  for (const model of MODELS) {
+    const plan = plannedBackend(model);
+    const selected = model.id === state.selectedId;
+    const loaded = model.id === state.loadedId;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "model-option";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(selected));
+    btn.disabled = state.loading || state.generating;
+    btn.innerHTML = `
+      <span class="check">${selected ? icon("check") : ""}</span>
+      <span class="model-option-main">
+        <span class="model-option-name"></span>
+        <span class="model-option-desc"></span>
+        <span class="model-option-meta"></span>
+      </span>`;
+    const nameEl = btn.querySelector(".model-option-name");
+    nameEl.textContent = model.name;
+    const tag = document.createElement("span");
+    tag.className = "model-tag";
+    tag.textContent = model.id === state.recommendedId ? `${model.tag} · 推薦` : model.tag;
+    nameEl.appendChild(tag);
+    btn.querySelector(".model-option-desc").textContent = model.desc;
+    btn.querySelector(".model-option-meta").textContent =
+      `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
+      (loaded ? " · 已載入" : "");
+    btn.addEventListener("click", () => selectModel(model.id));
+    els.modelOptions.appendChild(btn);
+  }
+  const model = modelById(state.selectedId);
+  if (model) {
+    const plan = plannedBackend(model);
+    els.modelMenuStatus.textContent = state.loading
+      ? els.modelMenuStatus.textContent
+      : state.loadedId === model.id
+        ? `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}），可以直接聊天。`
+        : `將以 ${plan.label} 載入，下載 ${plan.size}。第一次建議使用 Wi-Fi。`;
+  }
+}
+
+function selectModel(id) {
+  state.selectedId = id;
+  localStorage.setItem("solix-model", id);
+  updateModelUI();
+}
+
+function setLoadProgress(percent, text) {
+  els.loadProgressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  if (text) {
+    els.loadBannerSub.textContent = text;
+    els.modelMenuStatus.textContent = text;
+  }
+}
+
+/* ---------- 裝置偵測 ---------- */
 
 async function detectDevice() {
   els.devCores.textContent = navigator.hardwareConcurrency
@@ -158,120 +684,45 @@ async function detectDevice() {
   if (state.webgpu) {
     els.devWebgpu.textContent = state.shaderF16 ? "支援（含 shader-f16）" : "支援";
     els.devBackend.textContent = "WebGPU（GPU 加速）";
-    els.backendBadge.textContent = "WebGPU 加速";
-    els.backendBadge.className = "badge badge-gpu";
+    els.backendText.textContent = "WebGPU 加速";
+    els.backendDot.className = "dot dot-ready";
   } else {
     els.devWebgpu.textContent = "不支援";
     els.devBackend.textContent = "WASM（CPU，較慢）";
-    els.backendBadge.textContent = "CPU 模式";
-    els.backendBadge.className = "badge badge-warn";
+    els.backendText.textContent = "CPU 模式（WASM）";
+    els.backendDot.className = "dot dot-loading";
   }
 
-  // 依裝置能力給預設選擇，使用者隨時可改
   let recommended;
   let reason;
   if (state.deviceMemory !== null && state.deviceMemory <= 2) {
     recommended = "smol135";
-    reason = "偵測到裝置記憶體較小，預設選最輕量的 SmolLM2-135M，避免分頁被系統關閉。";
+    reason = "偵測到裝置記憶體較小，推薦最輕量的 SmolLM2-135M。";
   } else if (state.webgpu && (state.deviceMemory === null || state.deviceMemory >= 6)) {
     recommended = "qwen05";
-    reason = "你的裝置支援 WebGPU，預設選中文表現較好的 Qwen2.5-0.5B；想更快載入可改選 SmolLM2 系列。";
+    reason = "你的裝置支援 WebGPU，推薦中文較好的 Qwen2.5-0.5B。";
   } else if (state.webgpu) {
     recommended = "smol360";
-    reason = "你的裝置支援 WebGPU 但記憶體可能有限，預設選輕量平衡的 SmolLM2-360M；中文需求高可改選 Qwen2.5-0.5B。";
+    reason = "你的裝置支援 WebGPU 但記憶體可能有限，推薦輕量平衡的 SmolLM2-360M。";
   } else {
     recommended = "smol360";
-    reason = "此瀏覽器沒有 WebGPU，將用 CPU（WASM）執行，預設選較輕的 SmolLM2-360M；中文需求高可改選 Qwen2.5-0.5B，但會更慢。";
+    reason = "此瀏覽器沒有 WebGPU，將用 CPU 執行，推薦較輕的 SmolLM2-360M。";
   }
+  state.recommendedId = recommended;
   els.recommendText.textContent = reason;
 
   const saved = localStorage.getItem("solix-model");
-  selectModel(modelById(saved) ? saved : recommended, { silent: true });
-  renderModels();
-  updateLoadPanel();
+  state.selectedId = modelById(saved) ? saved : recommended;
+  updateModelUI();
 }
 
-/* ---------- 模型卡片 ---------- */
-
-function renderModels() {
-  els.modelList.innerHTML = "";
-  for (const model of MODELS) {
-    const plan = plannedBackend(model);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "model-card";
-    btn.setAttribute("role", "radio");
-    btn.setAttribute("aria-checked", String(model.id === state.selectedId));
-    btn.disabled = state.loading || state.generating;
-    btn.innerHTML = `
-      <span class="model-top">
-        <span class="model-name"></span>
-        <span class="model-tag"></span>
-      </span>
-      <span class="model-desc"></span>
-      <span class="model-meta">
-        <span>${model.params}</span>
-        <span>${model.lang}</span>
-        <span>下載 ${plan.size}</span>
-        <span>${plan.label}</span>
-      </span>`;
-    btn.querySelector(".model-name").textContent = model.name;
-    btn.querySelector(".model-tag").textContent = model.tag;
-    btn.querySelector(".model-desc").textContent = model.desc;
-    btn.addEventListener("click", () => selectModel(model.id));
-    els.modelList.appendChild(btn);
-  }
-}
-
-function selectModel(id, { silent = false } = {}) {
-  state.selectedId = id;
-  localStorage.setItem("solix-model", id);
-  renderModels();
-  updateLoadPanel();
-  if (!silent && state.loadedId && state.loadedId !== id) {
-    setStatus("已切換選擇，按「載入模型」載入新模型（舊模型會先卸載釋放記憶體）。");
-  }
-}
-
-function updateLoadPanel() {
-  const model = modelById(state.selectedId);
-  if (!model) return;
-  const plan = plannedBackend(model);
-  if (state.loadedId === model.id) {
-    els.loadSummary.textContent = `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}）`;
-    els.loadBtn.textContent = "重新載入";
-  } else {
-    els.loadSummary.textContent = `將載入 ${model.name}（${plan.label}，下載 ${plan.size}）`;
-    els.loadBtn.textContent = "載入模型";
-  }
-  els.loadBtn.disabled = state.loading || state.generating;
-  els.unloadBtn.disabled = !state.loadedId || state.loading || state.generating;
-  const chatReady = Boolean(state.loadedId) && !state.loading;
-  els.chatInput.disabled = !chatReady || state.generating;
-  els.sendBtn.disabled = !chatReady || state.generating;
-  els.chatInput.placeholder = chatReady
-    ? "輸入訊息…（Enter 送出，Shift+Enter 換行）"
-    : "先載入模型後就能聊天…";
-}
-
-function setStatus(text) {
-  els.loadStatus.textContent = text;
-}
-
-function setProgress(percent, text) {
-  els.progressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
-  els.progressText.textContent = text || "";
-}
-
-/* ---------- Worker 管理 ---------- */
+/* ---------- Worker / 推理 ---------- */
 
 function ensureWorker() {
   if (state.worker) return state.worker;
   const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   worker.addEventListener("message", onWorkerMessage);
-  worker.addEventListener("error", (err) => {
-    onWorkerError(err.message || "Worker 發生錯誤");
-  });
+  worker.addEventListener("error", (err) => onWorkerError(err.message || "Worker 發生錯誤", "load"));
   state.worker = worker;
   return worker;
 }
@@ -284,82 +735,14 @@ function killWorker() {
   state.loadedDtype = null;
 }
 
-function onWorkerMessage(event) {
-  const msg = event.data || {};
-  if (msg.type === "progress") {
-    const fileName = msg.file ? msg.file.split("/").pop() : "";
-    setProgress(
-      msg.percent,
-      msg.total > 0
-        ? `下載中 ${formatMB(msg.loaded)} / ${formatMB(msg.total)}（${msg.percent.toFixed(0)}%）${fileName ? ` · ${fileName}` : ""}`
-        : "準備下載模型…"
-    );
-    setStatus("正在下載並初始化模型，第一次會比較久，請保持分頁開啟…");
-  } else if (msg.type === "fallback") {
-    setStatus(msg.message);
-  } else if (msg.type === "loaded") {
-    state.loading = false;
-    state.loadedId = state.selectedId;
-    state.loadedDevice = msg.device;
-    state.loadedDtype = msg.dtype;
-    setProgress(100, "模型已就緒");
-    setStatus(
-      msg.fellBack
-        ? "WebGPU 載入失敗，已改用 CPU（WASM）載入完成，生成速度會慢一些。現在可以聊天了。"
-        : "載入完成，現在可以聊天了。模型已快取，之後開啟會快很多。"
-    );
-    renderModels();
-    updateLoadPanel();
-    scheduleIdleUnload();
-    els.chatInput.focus({ preventScroll: true });
-  } else if (msg.type === "token") {
-    state.currentText += msg.text;
-    if (state.currentBubble) {
-      state.currentBubble.textContent = state.currentText;
-      scrollChatToBottom();
-    }
-  } else if (msg.type === "done") {
-    finishGeneration(msg);
-  } else if (msg.type === "unloaded") {
-    setStatus("模型已卸載，記憶體已釋放。");
-  } else if (msg.type === "error") {
-    onWorkerError(msg.message, msg.phase);
-  }
-}
-
-function onWorkerError(message, phase) {
-  const wasLoading = state.loading;
-  state.loading = false;
-  if (state.generating) {
-    finishGeneration({ text: state.currentText, error: true });
-  }
-  if (wasLoading || phase === "load") {
-    state.loadedId = null;
-    setProgress(0, "");
-    setStatus(
-      `載入失敗：${message}。常見原因：網路中斷、裝置記憶體不足，或瀏覽器不支援此量化格式。` +
-        "可以改選更小的模型（例如 SmolLM2-135M）再試一次。"
-    );
-  } else {
-    els.genStats.textContent = `生成時發生錯誤：${message}`;
-  }
-  renderModels();
-  updateLoadPanel();
-}
-
-async function loadSelectedModel() {
+function loadSelectedModel() {
   const model = modelById(state.selectedId);
   if (!model || state.loading || state.generating) return;
-  if (!navigator.onLine) {
-    setStatus("目前離線：只有之前下載並快取過的模型能載入，正在嘗試從快取載入…");
-  }
+  if (state.loadedId === model.id) return;
   state.loading = true;
   state.loadedId = null;
-  setProgress(0, "準備中…");
-  setStatus(`正在載入 ${model.name}…`);
-  renderModels();
-  updateLoadPanel();
-
+  setLoadProgress(0, navigator.onLine ? "準備下載模型…" : "目前離線，嘗試從快取載入…");
+  updateModelUI();
   const plan = plannedBackend(model);
   ensureWorker().postMessage({
     type: "load",
@@ -373,10 +756,10 @@ async function loadSelectedModel() {
 function unloadModel(reason) {
   killWorker();
   state.loading = false;
-  setProgress(0, "");
-  setStatus(reason || "模型已卸載，記憶體已釋放。重新載入會使用瀏覽器快取，不需重新下載。");
-  renderModels();
-  updateLoadPanel();
+  state.pendingSend = null;
+  setLoadProgress(0, "");
+  updateModelUI();
+  if (reason) toast(reason);
 }
 
 function scheduleIdleUnload() {
@@ -384,75 +767,106 @@ function scheduleIdleUnload() {
   if (!els.idleUnloadInput.checked || !state.loadedId) return;
   state.idleTimer = setTimeout(() => {
     if (!state.generating && !state.loading && state.loadedId) {
-      unloadModel("閒置超過 10 分鐘，已自動卸載模型釋放記憶體。按「載入模型」即可用快取快速恢復。");
+      unloadModel("閒置超過 10 分鐘，已自動卸載模型釋放記憶體");
     }
   }, 10 * 60 * 1000);
 }
 
-/* ---------- 聊天 ---------- */
-
-function scrollChatToBottom() {
-  els.chatLog.scrollTop = els.chatLog.scrollHeight;
-}
-
-function addMessage(role, text) {
-  const wrap = document.createElement("div");
-  wrap.className = `msg msg-${role}`;
-  const meta = document.createElement("div");
-  meta.className = "msg-meta";
-  const who = document.createElement("span");
-  who.textContent = role === "user" ? "你" : "Solix AI";
-  meta.appendChild(who);
-  const body = document.createElement("div");
-  body.className = "msg-body";
-  body.textContent = text;
-  wrap.append(meta, body);
-  els.chatLog.appendChild(wrap);
-  scrollChatToBottom();
-  return { wrap, meta, body };
-}
-
-function addCopyButton(meta, getText) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "msg-copy";
-  btn.textContent = "複製";
-  btn.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(getText());
-      btn.textContent = "已複製";
-      setTimeout(() => (btn.textContent = "複製"), 1500);
-    } catch {
-      btn.textContent = "複製失敗";
+function onWorkerMessage(event) {
+  const msg = event.data || {};
+  if (msg.type === "progress") {
+    const fileName = msg.file ? msg.file.split("/").pop() : "";
+    setLoadProgress(
+      msg.percent,
+      msg.total > 0
+        ? `下載中 ${formatMB(msg.loaded)} / ${formatMB(msg.total)}（${msg.percent.toFixed(0)}%）${fileName ? ` · ${fileName}` : ""}`
+        : "準備下載模型…"
+    );
+  } else if (msg.type === "fallback") {
+    setLoadProgress(0, msg.message);
+    toast("WebGPU 載入失敗，改用 CPU 重試");
+  } else if (msg.type === "loaded") {
+    state.loading = false;
+    state.loadedId = state.selectedId;
+    state.loadedDevice = msg.device;
+    state.loadedDtype = msg.dtype;
+    setLoadProgress(100, "");
+    updateModelUI();
+    scheduleIdleUnload();
+    toast(msg.fellBack ? "已改用 CPU 載入完成" : "模型已就緒");
+    if (state.pendingSend) {
+      const pending = state.pendingSend;
+      state.pendingSend = null;
+      sendMessage(pending.text, pending.attachments);
     }
-  });
-  meta.appendChild(btn);
+  } else if (msg.type === "token") {
+    state.streamText += msg.text;
+    if (state.streamEl) {
+      state.streamEl.innerHTML = renderMarkdown(state.streamText);
+      scrollToBottom(false);
+    }
+  } else if (msg.type === "done") {
+    finishGeneration(msg);
+  } else if (msg.type === "error") {
+    onWorkerError(msg.message, msg.phase);
+  }
 }
 
-function sendMessage(text) {
-  const content = text.trim();
-  if (!content || state.generating || !state.loadedId) return;
+function onWorkerError(message, phase) {
+  const wasLoading = state.loading;
+  state.loading = false;
+  if (state.generating) {
+    finishGeneration({ text: state.streamText, error: true });
+  }
+  if (wasLoading || phase === "load") {
+    state.loadedId = null;
+    if (state.pendingSend) {
+      els.chatInput.value = state.pendingSend.text;
+      autoResizeInput();
+      state.pendingSend = null;
+    }
+    setLoadProgress(0, "");
+    toast("模型載入失敗，請改選更小的模型再試");
+    els.modelMenuStatus.textContent =
+      `載入失敗：${message}。常見原因：網路中斷、記憶體不足或量化格式不支援，建議改選 SmolLM2-135M。`;
+    openPopover(els.modelMenu);
+  } else {
+    toast(`生成時發生錯誤：${message}`);
+  }
+  updateModelUI();
+}
+
+function buildPromptMessages(conv, model) {
+  const custom = els.systemPromptInput.value.trim();
+  const system = custom || model.system;
+  const recent = conv.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+  return [{ role: "system", content: system }, ...recent];
+}
+
+function startGeneration(conv) {
   const model = modelById(state.loadedId);
-
-  addMessage("user", content);
-  state.history.push({ role: "user", content });
-  // 只保留最近 10 則，避免上下文太長拖慢小模型、吃記憶體
-  state.history = state.history.slice(-10);
-
-  const { meta, body } = addMessage("assistant", "");
-  body.classList.add("typing");
-  state.currentBubble = body;
-  state.currentText = "";
   state.generating = true;
-  els.stopBtn.hidden = false;
-  els.genStats.textContent = "生成中…（小模型可能需要一點時間）";
-  renderModels();
-  updateLoadPanel();
+  state.streamText = "";
+  state.streamConvId = conv.id;
   clearTimeout(state.idleTimer);
+
+  els.welcome.hidden = true;
+  const wrap = document.createElement("div");
+  wrap.className = "msg msg-assistant";
+  wrap.innerHTML = `
+    <div class="msg-row">
+      <div class="msg-avatar"><img src="./icon.svg" alt="" width="30" height="30"></div>
+      <div class="msg-content md"><span class="typing-dot"></span></div>
+    </div>`;
+  els.messages.appendChild(wrap);
+  state.streamEl = wrap.querySelector(".msg-content");
+  scrollToBottom();
+  updateModelUI();
+  updateSendButton();
 
   ensureWorker().postMessage({
     type: "generate",
-    messages: [{ role: "system", content: model.system }, ...state.history],
+    messages: buildPromptMessages(conv, model),
     maxNewTokens: Number(els.maxTokensInput.value),
     temperature: Number(els.tempInput.value),
   });
@@ -460,116 +874,486 @@ function sendMessage(text) {
 
 function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error }) {
   state.generating = false;
-  els.stopBtn.hidden = true;
-  const finalText = (text || state.currentText || "").trim();
-  if (state.currentBubble) {
-    state.currentBubble.classList.remove("typing");
-    state.currentBubble.textContent =
-      finalText || (error ? "（生成失敗，請再試一次，或改選更小的模型）" : "（模型沒有產生回覆，請換個問法再試）");
-    const meta = state.currentBubble.parentElement?.querySelector(".msg-meta");
-    if (meta && finalText) addCopyButton(meta, () => finalText);
-  }
-  if (finalText && !error) {
-    state.history.push({ role: "assistant", content: finalText });
-    state.history = state.history.slice(-10);
-  }
+  const conv = state.conversations.find((c) => c.id === state.streamConvId) || activeConv();
+  const finalText = (text || state.streamText || "").trim();
+  const displayText =
+    finalText || (error ? "生成失敗，請再試一次，或改選更小的模型。" : "模型沒有產生回覆，請換個問法再試。");
+
+  let stats = "";
   if (!error && tokenCount) {
-    const secs = (elapsedMs / 1000).toFixed(1);
-    els.genStats.textContent =
-      `生成 ${tokenCount} tokens · 用時 ${secs} 秒` +
-      (tokensPerSecond ? ` · 約 ${tokensPerSecond.toFixed(1)} tokens/秒` : "") +
-      ` · ${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM（CPU）"} 本地運算`;
-  } else if (!error) {
-    els.genStats.textContent = "";
+    stats =
+      `${modelById(state.loadedId)?.name || ""} · ${tokenCount} tokens · ${(elapsedMs / 1000).toFixed(1)} 秒` +
+      (tokensPerSecond ? ` · 約 ${tokensPerSecond.toFixed(1)} tokens/秒` : "");
   }
-  state.currentBubble = null;
-  state.currentText = "";
-  renderModels();
-  updateLoadPanel();
+
+  if (conv) {
+    conv.messages.push({ role: "assistant", content: displayText, ts: Date.now(), stats });
+    conv.updatedAt = Date.now();
+    saveConversations();
+  }
+  state.streamEl = null;
+  state.streamText = "";
+  state.streamConvId = null;
+  renderSidebar();
+  renderMessages();
+  updateModelUI();
+  updateSendButton();
   scheduleIdleUnload();
-  scrollChatToBottom();
+}
+
+function sendMessage(text, attachments = state.attachments) {
+  const content = text.trim();
+  if (!content && !attachments.length) return;
+  if (state.generating) return;
+
+  if (!state.loadedId || state.loadedId !== state.selectedId) {
+    state.pendingSend = { text: content, attachments: [...attachments] };
+    state.attachments = [];
+    renderAttachments();
+    updateModelUI();
+    loadSelectedModel();
+    toast("先載入模型，完成後會自動送出");
+    return;
+  }
+
+  let conv = activeConv();
+  if (!conv) {
+    newConversation({ focus: false });
+    conv = activeConv();
+  }
+
+  let promptContent = content;
+  let display = content;
+  if (attachments.length) {
+    const parts = attachments.map(
+      (a) => `\n\n[附件檔案：${a.name}]\n\`\`\`\n${a.text}\n\`\`\``
+    );
+    promptContent = (content || "請閱讀附件並摘要重點。") + parts.join("");
+    display =
+      (content || "請閱讀附件並摘要重點。") +
+      attachments.map((a) => `\n附件：${a.name}`).join("");
+  }
+
+  conv.messages.push({ role: "user", content: promptContent, display, ts: Date.now() });
+  if (conv.messages.filter((m) => m.role === "user").length === 1) {
+    conv.title = (content || attachments[0]?.name || "新對話").slice(0, 42);
+  }
+  conv.updatedAt = Date.now();
+  state.attachments = [];
+  renderAttachments();
+  saveConversations();
+  renderSidebar();
+  renderMessages();
+  startGeneration(conv);
+}
+
+function regenerate() {
+  if (state.generating || state.loading) return;
+  const conv = activeConv();
+  if (!conv?.messages.length) return;
+  if (!state.loadedId || state.loadedId !== state.selectedId) {
+    toast("請先載入目前選擇的模型");
+    openPopover(els.modelMenu);
+    return;
+  }
+  if (conv.messages[conv.messages.length - 1].role === "assistant") {
+    conv.messages.pop();
+    saveConversations();
+    renderMessages();
+  }
+  startGeneration(conv);
+}
+
+/* ---------- 輸入框 ---------- */
+
+function autoResizeInput() {
+  els.chatInput.style.height = "auto";
+  els.chatInput.style.height = `${Math.min(200, els.chatInput.scrollHeight)}px`;
+  const len = els.chatInput.value.length;
+  els.charCount.textContent = len > 500 ? `${len} 字` : "";
+  updateSendButton();
+}
+
+function updateSendButton() {
+  const hasText = els.chatInput.value.trim().length > 0 || state.attachments.length > 0;
+  els.sendBtn.hidden = state.generating;
+  els.stopBtn.hidden = !state.generating;
+  els.sendBtn.disabled = !hasText || state.loading;
+}
+
+function renderAttachments() {
+  els.attachmentChips.innerHTML = "";
+  state.attachments.forEach((att, index) => {
+    const chip = document.createElement("span");
+    chip.className = "attachment-chip";
+    chip.innerHTML = `${icon("file")}<span class="name"></span><span class="size"></span>
+      <button type="button" aria-label="移除附件">${icon("x")}</button>`;
+    chip.querySelector(".name").textContent = att.name;
+    chip.querySelector(".size").textContent = att.sizeLabel;
+    chip.querySelector("button").addEventListener("click", () => {
+      state.attachments.splice(index, 1);
+      renderAttachments();
+      updateSendButton();
+    });
+    els.attachmentChips.appendChild(chip);
+  });
+}
+
+async function handleAttachFile(file) {
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    toast("檔案太大，請選擇 2 MB 以下的文字檔");
+    return;
+  }
+  try {
+    let text = await file.text();
+    const maxChars = 20000;
+    let truncated = false;
+    if (text.length > maxChars) {
+      text = text.slice(0, maxChars);
+      truncated = true;
+    }
+    state.attachments.push({
+      name: file.name,
+      text,
+      sizeLabel: formatMB(file.size) + (truncated ? "（已截斷）" : ""),
+    });
+    renderAttachments();
+    updateSendButton();
+    toast(truncated ? "附件已加入（內容過長，已截斷前 20000 字）" : "附件已加入");
+    els.chatInput.focus({ preventScroll: true });
+  } catch {
+    toast("讀取檔案失敗");
+  }
+}
+
+/* ---------- 彈出選單 ---------- */
+
+function closePopovers() {
+  els.plusMenu.hidden = true;
+  els.modelMenu.hidden = true;
+}
+
+function openPopover(popover) {
+  const willOpen = popover.hidden;
+  closePopovers();
+  popover.hidden = !willOpen;
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".popover-anchor")) closePopovers();
+});
+
+/* ---------- 側邊欄（手機） ---------- */
+
+function openSidebarMobile() {
+  els.sidebar.classList.add("open");
+  els.sidebarBackdrop.hidden = false;
+}
+function closeSidebarMobile() {
+  els.sidebar.classList.remove("open");
+  els.sidebarBackdrop.hidden = true;
+}
+
+/* ---------- 主題 ---------- */
+
+function applyTheme(pref) {
+  localStorage.setItem("solix-theme", pref);
+  const dark =
+    pref === "dark" ||
+    (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.themePref = pref;
+  els.themeBtn.innerHTML = icon(dark ? "sun" : "moon");
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#212121" : "#f7f7f5");
+  els.themeSegmented.querySelectorAll("button").forEach((btn) => {
+    btn.setAttribute("aria-checked", String(btn.dataset.themePref === pref));
+  });
+}
+
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if ((localStorage.getItem("solix-theme") || "system") === "system") applyTheme("system");
+});
+
+/* ---------- 匯出 / 匯入 ---------- */
+
+function downloadFile(name, content, type = "text/plain;charset=utf-8") {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportConversation(conv) {
+  if (!conv?.messages.length) { toast("這個對話還沒有內容"); return; }
+  const lines = [`# ${conv.title}`, ""];
+  for (const msg of conv.messages) {
+    lines.push(msg.role === "user" ? "## 你" : "## Solix AI", "", msg.display || msg.content, "");
+  }
+  downloadFile(`solix-${conv.title.slice(0, 30)}.md`, lines.join("\n"), "text/markdown;charset=utf-8");
+  toast("對話已匯出");
+}
+
+/* ---------- 語音輸入 ---------- */
+
+function setupVoiceInput() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  els.micBtn.hidden = false;
+  els.micBtn.addEventListener("click", () => {
+    if (state.recognition) {
+      state.recognition.stop();
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = "zh-TW";
+    recognition.interimResults = true;
+    const baseText = els.chatInput.value;
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (const result of event.results) transcript += result[0].transcript;
+      els.chatInput.value = (baseText ? `${baseText} ` : "") + transcript;
+      autoResizeInput();
+    };
+    recognition.onend = recognition.onerror = () => {
+      state.recognition = null;
+      els.micBtn.classList.remove("recording");
+    };
+    state.recognition = recognition;
+    els.micBtn.classList.add("recording");
+    try {
+      recognition.start();
+      toast("請開始說話，再按一次麥克風停止");
+    } catch {
+      state.recognition = null;
+      els.micBtn.classList.remove("recording");
+      toast("語音輸入無法啟動");
+    }
+  });
+}
+
+/* ---------- 設定 ---------- */
+
+function openSettings(focusSystemPrompt = false) {
+  els.settingsModal.hidden = false;
+  if (focusSystemPrompt) {
+    setTimeout(() => els.systemPromptInput.focus(), 50);
+  }
+}
+function closeSettings() {
+  els.settingsModal.hidden = true;
 }
 
 /* ---------- 事件綁定 ---------- */
 
-els.loadBtn.addEventListener("click", loadSelectedModel);
-els.unloadBtn.addEventListener("click", () => unloadModel());
-
-els.clearCacheBtn.addEventListener("click", async () => {
-  if (state.loading || state.generating) return;
-  if (!confirm("要清除已下載的模型快取嗎？下次載入需要重新下載模型。")) return;
-  unloadModel("正在清除模型快取…");
-  try {
-    const keys = await caches.keys();
-    const modelCaches = keys.filter((k) => /transformers/i.test(k));
-    await Promise.all(modelCaches.map((k) => caches.delete(k)));
-    setStatus(
-      modelCaches.length
-        ? "模型快取已清除。下次載入會重新下載，建議在 Wi-Fi 下進行。"
-        : "沒有找到模型快取（可能尚未下載過模型）。"
-    );
-  } catch (err) {
-    setStatus(`清除快取失敗：${err.message || err}`);
-  }
-});
-
-els.chatForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const text = els.chatInput.value;
-  els.chatInput.value = "";
-  sendMessage(text);
-});
-
-els.chatInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-    e.preventDefault();
-    els.chatForm.requestSubmit();
-  }
-});
-
-els.stopBtn.addEventListener("click", () => {
-  state.worker?.postMessage({ type: "stop" });
-  els.genStats.textContent = "正在停止生成…";
-});
-
-els.clearChatBtn.addEventListener("click", () => {
-  if (state.generating) return;
-  state.history = [];
-  els.chatLog.innerHTML = "";
-  addMessage("assistant", "對話已清除。想聊什麼都可以直接輸入。");
-  els.genStats.textContent = "";
-});
-
-document.querySelectorAll(".chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    if (!state.loadedId) {
-      setStatus("先載入一個模型，就能用範例問題開始聊天。");
-      document.querySelector(".load-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-    sendMessage(chip.dataset.prompt);
+function bindEvents() {
+  els.openSidebarBtn.innerHTML = icon("menu");
+  els.closeSidebarBtn.innerHTML = icon("x");
+  els.exportBtn.innerHTML = icon("download");
+  els.newChatBtn2.innerHTML = icon("pen");
+  els.plusBtn.innerHTML = icon("plus");
+  els.micBtn.innerHTML = icon("mic");
+  els.sendBtn.innerHTML = icon("arrowUp");
+  els.stopBtn.innerHTML = icon("stop");
+  els.closeSettingsBtn.innerHTML = icon("x");
+  document.querySelectorAll("[data-icon]").forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon);
   });
-});
 
-els.tempInput.addEventListener("input", () => {
-  els.tempOut.textContent = Number(els.tempInput.value).toFixed(1);
-  localStorage.setItem("solix-temp", els.tempInput.value);
-});
-els.maxTokensInput.addEventListener("change", () => {
-  localStorage.setItem("solix-max-tokens", els.maxTokensInput.value);
-});
-els.idleUnloadInput.addEventListener("change", scheduleIdleUnload);
+  els.openSidebarBtn.addEventListener("click", openSidebarMobile);
+  els.closeSidebarBtn.addEventListener("click", closeSidebarMobile);
+  els.sidebarBackdrop.addEventListener("click", closeSidebarMobile);
+  els.newChatBtn.addEventListener("click", () => newConversation());
+  els.newChatBtn2.addEventListener("click", () => newConversation());
+  els.searchInput.addEventListener("input", renderSidebar);
+  els.exportBtn.addEventListener("click", () => exportConversation(activeConv()));
 
-/* ---------- 網路狀態 / PWA ---------- */
+  els.themeBtn.addEventListener("click", () => {
+    const current = document.documentElement.dataset.theme;
+    applyTheme(current === "dark" ? "light" : "dark");
+  });
+  els.themeSegmented.querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themePref));
+  });
 
-function updateNetBadge() {
-  const online = navigator.onLine;
-  els.netBadge.textContent = online ? "線上" : "離線（可用快取模型）";
-  els.netBadge.className = online ? "badge badge-ok" : "badge badge-warn";
+  els.plusBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openPopover(els.plusMenu);
+  });
+  els.modelBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    renderModelOptions();
+    openPopover(els.modelMenu);
+  });
+  els.plusMenu.addEventListener("click", (e) => e.stopPropagation());
+  els.modelMenu.addEventListener("click", (e) => e.stopPropagation());
+
+  els.attachBtn.addEventListener("click", () => {
+    closePopovers();
+    els.fileInput.click();
+  });
+  els.fileInput.addEventListener("change", () => {
+    handleAttachFile(els.fileInput.files[0]);
+    els.fileInput.value = "";
+  });
+  els.systemPromptBtn.addEventListener("click", () => {
+    closePopovers();
+    openSettings(true);
+  });
+  els.genSettingsBtn.addEventListener("click", () => {
+    closePopovers();
+    openSettings();
+  });
+
+  els.loadBtn.addEventListener("click", loadSelectedModel);
+  els.loadBannerBtn.addEventListener("click", loadSelectedModel);
+  els.unloadBtn.addEventListener("click", () =>
+    unloadModel("模型已卸載，重新載入會使用瀏覽器快取")
+  );
+  els.clearCacheBtn.addEventListener("click", async () => {
+    if (state.loading || state.generating) return;
+    if (!confirm("清除已下載的模型快取？下次載入需要重新下載。")) return;
+    unloadModel();
+    try {
+      const keys = await caches.keys();
+      const modelCaches = keys.filter((k) => /transformers/i.test(k));
+      await Promise.all(modelCaches.map((k) => caches.delete(k)));
+      toast(modelCaches.length ? "模型快取已清除" : "沒有找到模型快取");
+    } catch (err) {
+      toast(`清除快取失敗：${err.message || err}`);
+    }
+    updateModelUI();
+  });
+
+  els.composer.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = els.chatInput.value;
+    if (!text.trim() && !state.attachments.length) return;
+    els.chatInput.value = "";
+    autoResizeInput();
+    sendMessage(text);
+  });
+  els.chatInput.addEventListener("input", autoResizeInput);
+  els.chatInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      els.composer.requestSubmit();
+    }
+  });
+  els.stopBtn.addEventListener("click", () => {
+    state.worker?.postMessage({ type: "stop" });
+    toast("正在停止生成…");
+  });
+
+  els.messages.addEventListener("click", (e) => {
+    const copyBtn = e.target.closest(".code-copy");
+    if (copyBtn) {
+      const code = copyBtn.closest(".code-block")?.querySelector("code")?.textContent || "";
+      copyText(code, null);
+      copyBtn.textContent = "已複製";
+      setTimeout(() => (copyBtn.textContent = "複製"), 1400);
+    }
+  });
+
+  els.openSettingsBtn.addEventListener("click", () => openSettings());
+  els.closeSettingsBtn.addEventListener("click", closeSettings);
+  els.settingsModal.addEventListener("click", (e) => {
+    if (e.target === els.settingsModal) closeSettings();
+  });
+
+  els.tempInput.addEventListener("input", () => {
+    els.tempOut.textContent = Number(els.tempInput.value).toFixed(1);
+    localStorage.setItem("solix-temp", els.tempInput.value);
+  });
+  els.maxTokensInput.addEventListener("change", () => {
+    localStorage.setItem("solix-max-tokens", els.maxTokensInput.value);
+  });
+  els.idleUnloadInput.addEventListener("change", () => {
+    localStorage.setItem("solix-idle-unload", els.idleUnloadInput.checked ? "1" : "0");
+    scheduleIdleUnload();
+  });
+  els.systemPromptInput.addEventListener("input", () => {
+    localStorage.setItem("solix-system-prompt", els.systemPromptInput.value);
+  });
+
+  els.exportAllBtn.addEventListener("click", () => {
+    if (!state.conversations.length) { toast("尚無對話可匯出"); return; }
+    downloadFile(
+      "solix-conversations.json",
+      JSON.stringify(state.conversations, null, 2),
+      "application/json;charset=utf-8"
+    );
+    toast("全部對話已匯出");
+  });
+  els.importBtn.addEventListener("click", () => els.importInput.click());
+  els.importInput.addEventListener("change", async () => {
+    const file = els.importInput.files[0];
+    els.importInput.value = "";
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed)) throw new Error("格式不符");
+      const valid = parsed.filter(
+        (c) => c && Array.isArray(c.messages) && typeof c.title === "string"
+      );
+      if (!valid.length) throw new Error("沒有可匯入的對話");
+      const existingIds = new Set(state.conversations.map((c) => c.id));
+      for (const conv of valid) {
+        if (!conv.id || existingIds.has(conv.id)) {
+          conv.id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+        }
+        conv.createdAt = conv.createdAt || Date.now();
+        conv.updatedAt = conv.updatedAt || Date.now();
+        state.conversations.push(conv);
+      }
+      state.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+      saveConversations();
+      renderSidebar();
+      toast(`已匯入 ${valid.length} 個對話`);
+    } catch {
+      toast("匯入失敗：檔案格式不正確");
+    }
+  });
+  els.clearAllBtn.addEventListener("click", () => {
+    if (state.generating) { toast("生成中，請先停止"); return; }
+    if (!confirm("刪除全部對話？此動作無法復原。")) return;
+    state.conversations = [];
+    state.activeId = null;
+    saveConversations();
+    closeSettings();
+    newConversation({ focus: false });
+    toast("全部對話已刪除");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.shiftKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      newConversation();
+    } else if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openSidebarMobile();
+      els.searchInput.focus();
+    } else if (e.key === "Escape") {
+      if (!els.settingsModal.hidden) closeSettings();
+      else if (!els.plusMenu.hidden || !els.modelMenu.hidden) closePopovers();
+      else closeSidebarMobile();
+    }
+  });
+
+  const updateNet = () => {
+    els.netText.textContent = navigator.onLine ? "" : "離線";
+  };
+  window.addEventListener("online", updateNet);
+  window.addEventListener("offline", updateNet);
+  updateNet();
 }
-window.addEventListener("online", updateNetBadge);
-window.addEventListener("offline", updateNetBadge);
-updateNetBadge();
+
+/* ---------- PWA ---------- */
 
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => {
@@ -587,22 +1371,59 @@ els.installBtn.addEventListener("click", async () => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
-      // Service Worker 註冊失敗不影響主要功能（例如本機 file:// 開啟）
-    });
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
   });
 }
 
 /* ---------- 初始化 ---------- */
 
-const savedTemp = localStorage.getItem("solix-temp");
-if (savedTemp !== null) {
-  els.tempInput.value = savedTemp;
-  els.tempOut.textContent = Number(savedTemp).toFixed(1);
-}
-const savedMax = localStorage.getItem("solix-max-tokens");
-if (savedMax && [...els.maxTokensInput.options].some((o) => o.value === savedMax)) {
-  els.maxTokensInput.value = savedMax;
+function renderSuggestions() {
+  els.suggestions.innerHTML = "";
+  for (const s of SUGGESTIONS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "suggestion";
+    btn.innerHTML = `<span class="btn-icon">${icon(s.icon)}</span>
+      <span><strong></strong><small></small></span>`;
+    btn.querySelector("strong").textContent = s.title;
+    btn.querySelector("small").textContent = s.sub;
+    btn.addEventListener("click", () => sendMessage(s.prompt));
+    els.suggestions.appendChild(btn);
+  }
 }
 
+function restoreSettings() {
+  applyTheme(localStorage.getItem("solix-theme") || "system");
+  const temp = localStorage.getItem("solix-temp");
+  if (temp !== null) {
+    els.tempInput.value = temp;
+    els.tempOut.textContent = Number(temp).toFixed(1);
+  }
+  const max = localStorage.getItem("solix-max-tokens");
+  if (max && [...els.maxTokensInput.options].some((o) => o.value === max)) {
+    els.maxTokensInput.value = max;
+  }
+  const idle = localStorage.getItem("solix-idle-unload");
+  if (idle !== null) els.idleUnloadInput.checked = idle === "1";
+  els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
+}
+
+bindEvents();
+restoreSettings();
+loadConversations();
+if (!state.activeId) {
+  state.conversations.unshift({
+    id: `c${Date.now().toString(36)}`,
+    title: "新對話",
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    messages: [],
+  });
+  state.activeId = state.conversations[0].id;
+}
+renderSuggestions();
+renderSidebar();
+renderMessages();
+autoResizeInput();
+setupVoiceInput();
 detectDevice();
