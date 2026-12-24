@@ -1,0 +1,56 @@
+name: Repack Solov model shards
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install onnx numpy
+
+      - name: Assemble single data file from current chunks
+        run: |
+          cd models/solov-v1/onnx
+          cat model_quantized.onnx_data model_quantized.onnx_data_1 \
+              model_quantized.onnx_data_2 model_quantized.onnx_data_3 \
+              model_quantized.onnx_data_4 model_quantized.onnx_data_5 \
+              > /tmp/model_quantized.onnx_data
+          mv /tmp/model_quantized.onnx_data model_quantized.onnx_data
+          rm -f model_quantized.onnx_data_1 model_quantized.onnx_data_2 \
+                model_quantized.onnx_data_3 model_quantized.onnx_data_4 \
+                model_quantized.onnx_data_5
+          ls -lh
+
+      - name: Repack into tensor shards
+        run: |
+          python solov-v1/repack_shards.py models/solov-v1/onnx
+          ls -lh models/solov-v1/onnx
+          python - <<'PY'
+          import json
+          p = "models/solov-v1/config.json"
+          cfg = json.load(open(p))
+          cfg["transformers.js_config"]["use_external_data_format"] = {
+              "model_quantized.onnx": 3
+          }
+          json.dump(cfg, open(p, "w"), indent=2, ensure_ascii=False)
+          print("config updated to 3 shards")
+          PY
+
+      - name: Commit repacked model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add models/solov-v1/onnx models/solov-v1/config.json
+          git commit -m "fix: Solov v1 權重改為張量分片格式（Transformers.js 瀏覽器載入）"
+          git push

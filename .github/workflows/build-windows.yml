@@ -28,21 +28,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force desktop/model | Out-Null
           Copy-Item models/solov-v1/onnx/model_quantized.onnx desktop/model/
+          Copy-Item models/solov-v1/onnx/model_quantized.onnx_data desktop/model/
+          Copy-Item models/solov-v1/onnx/model_quantized.onnx_data_1 desktop/model/
+          Copy-Item models/solov-v1/onnx/model_quantized.onnx_data_2 desktop/model/
           Copy-Item models/solov-v1/tokenizer.json desktop/model/
-          $chunks = @(
-            "models/solov-v1/onnx/model_quantized.onnx_data",
-            "models/solov-v1/onnx/model_quantized.onnx_data_1",
-            "models/solov-v1/onnx/model_quantized.onnx_data_2",
-            "models/solov-v1/onnx/model_quantized.onnx_data_3",
-            "models/solov-v1/onnx/model_quantized.onnx_data_4",
-            "models/solov-v1/onnx/model_quantized.onnx_data_5"
-          )
-          $out = [System.IO.File]::Create("desktop/model/model_quantized.onnx_data")
-          foreach ($c in $chunks) {
-            $bytes = [System.IO.File]::ReadAllBytes($c)
-            $out.Write($bytes, 0, $bytes.Length)
-          }
-          $out.Close()
           Get-ChildItem desktop/model
 
       - name: Build exe
