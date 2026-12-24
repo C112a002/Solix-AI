@@ -3,7 +3,7 @@
 // 模型檔案由 Transformers.js 自己用 Cache API 快取，這裡不攔截跨網域請求，
 // 避免把上百 MB 的模型下載捲進 Service Worker。
 
-const CACHE_NAME = "solix-shell-v14";
+const CACHE_NAME = "solix-shell-v15";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -48,7 +48,7 @@ self.addEventListener("fetch", (event) => {
 
   // 同網域：網路優先，確保修復立即生效；離線時才用快取外殼
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-store" })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
