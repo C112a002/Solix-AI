@@ -16,46 +16,20 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Download fp16 model from release and shard it
         run: |
-          pip install "torch==2.5.1" --index-url https://download.pytorch.org/whl/cpu
-          pip install "transformers==4.46.3" "peft==0.13.2" "optimum==1.23.3" "onnx==1.17.0" "onnxruntime==1.20.1" onnxconverter-common onnxscript
-
-      - name: Merge LoRA, export ONNX, convert fp16, shard
-        run: |
-          python - <<'PY'
-          import json, os, shutil, subprocess, sys
-          import torch
-          from transformers import AutoModelForCausalLM, AutoTokenizer
-          from peft import PeftModel
-
-          base = AutoModelForCausalLM.from_pretrained(
-              "HuggingFaceTB/SmolLM2-135M-Instruct", torch_dtype=torch.float32)
-          model = PeftModel.from_pretrained(base, "solov-v1/adapter")
-          model = model.merge_and_unload()
-          model.config.use_cache = True
-          model.save_pretrained("merged", safe_serialization=True)
-          AutoTokenizer.from_pretrained(
-              "HuggingFaceTB/SmolLM2-135M-Instruct").save_pretrained("merged")
-          del model, base
-
-          from optimum.onnxruntime import ORTModelForCausalLM
-          ort = ORTModelForCausalLM.from_pretrained(
-              "merged", export=True, use_cache=True, use_io_binding=False)
-          ort.save_pretrained("onnx_raw")
-          del ort
-
-          import onnx
-          from onnxconverter_common import float16
-          m = onnx.load("onnx_raw/model.onnx")
-          m16 = float16.convert_float_to_float16(m, keep_io_types=False)
-          out_dir = "models/solov-v1/onnx"
-          onnx.save_model(
-              m16, os.path.join(out_dir, "model_fp16.onnx"),
-              save_as_external_data=True, all_tensors_to_one_file=True,
-              location="model_fp16.onnx_data", size_threshold=1024)
-          print("fp16 saved")
-          PY
+          pip install onnx numpy
+          cd models/solov-v1/onnx
+          curl -L -o model_fp16.onnx \
+            https://github.com/C112a002/Solix-AI/releases/download/solov-fp16/model_fp16.onnx
+          for i in 00 01 02 03 04 05 06 07 08 09 10 11 12; do
+            curl -L -o "model_fp16.onnx_data.part$i" \
+              "https://github.com/C112a002/Solix-AI/releases/download/solov-fp16/model_fp16.onnx_data.part$i"
+          done
+          cat model_fp16.onnx_data.part* > model_fp16.onnx_data
+          rm -f model_fp16.onnx_data.part*
+          ls -lh model_fp16*
+          cd ../../..
           python solov-v1/repack_shards.py models/solov-v1/onnx model_fp16.onnx
           ls -lh models/solov-v1/onnx
           python - <<'PY'
@@ -67,7 +41,6 @@ jobs:
           json.dump(cfg, open(p, "w"), indent=2, ensure_ascii=False)
           print("fp16 shards:", shards)
           PY
-          rm -rf merged onnx_raw
 
       - name: Commit fp16 model
         run: |
