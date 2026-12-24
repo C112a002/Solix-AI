@@ -18,8 +18,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "transformers==4.46.3" peft optimum onnx onnxruntime onnxconverter-common
+          pip install "torch==2.5.1" --index-url https://download.pytorch.org/whl/cpu
+          pip install "transformers==4.46.3" "peft==0.13.2" "optimum==1.23.3" "onnx==1.17.0" "onnxruntime==1.20.1" onnxconverter-common
 
       - name: Merge LoRA, export ONNX, convert fp16, shard
         run: |
