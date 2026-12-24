@@ -35,7 +35,8 @@ jobs:
           model = model.merge_and_unload()
           model.config.use_cache = True
           model.save_pretrained("merged", safe_serialization=True)
-          AutoTokenizer.from_pretrained("solov-v1/adapter").save_pretrained("merged")
+          AutoTokenizer.from_pretrained(
+              "HuggingFaceTB/SmolLM2-135M-Instruct").save_pretrained("merged")
           del model, base
 
           from optimum.onnxruntime import ORTModelForCausalLM
