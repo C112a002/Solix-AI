@@ -77,6 +77,21 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
   env.allowRemoteModels = !local;
   if (local) {
     env.localModelPath = new URL("./models/", self.location.href).href;
+    // 模型描述檔（.onnx）曾修正 external data 引用方式；清掉快取中的舊版
+    // 描述檔強制重新抓取，權重分片保留快取不用重下載
+    try {
+      for (const name of await caches.keys()) {
+        if (!/transformers/i.test(name)) continue;
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) {
+          if (req.url.endsWith("/onnx/model_quantized.onnx")) {
+            await cache.delete(req);
+          }
+        }
+      }
+    } catch (_) {
+      // 快取清理失敗不阻擋載入
+    }
   }
   const key = `${modelId}|${device}|${dtype}`;
   if (generator && loadedKey === key) {
