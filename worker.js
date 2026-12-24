@@ -28,10 +28,12 @@ function post(type, payload = {}) {
   self.postMessage({ type, ...payload });
 }
 
-// 把 Transformers.js 的逐檔進度彙總成整體進度
-function makeProgressCallback() {
+// 把 Transformers.js 的逐檔進度彙總成整體進度。
+// 檔案是逐個被發現的，若只用已發現檔案的總量當分母，小檔案先完成
+// 百分比就會衝到 100% 卡住；改用模型預估總大小當分母（取較大者），
+// 並封頂 99%，真正載入完成才顯示 100%。
+function makeProgressCallback(expectedBytes = 0) {
   const files = new Map();
-  let shownPercent = 0;
   return (event) => {
     if (!event || typeof event !== "object") return;
     const { status, file, loaded, total } = event;
@@ -44,15 +46,15 @@ function makeProgressCallback() {
       sumLoaded += f.loaded;
       sumTotal += f.total;
     }
-    // 新檔案被發現時總量會變大，百分比可能倒退；顯示值只進不退
-    const rawPercent = sumTotal > 0 ? (sumLoaded / sumTotal) * 100 : 0;
-    shownPercent = Math.max(shownPercent, Math.min(100, rawPercent));
+    const denominator = Math.max(sumTotal, expectedBytes);
+    const percent =
+      denominator > 0 ? Math.min(99, (sumLoaded / denominator) * 100) : 0;
     post("progress", {
       status: status || "progress",
       file: file || "",
       loaded: sumLoaded,
-      total: sumTotal,
-      percent: shownPercent,
+      total: denominator,
+      percent,
     });
   };
 }
@@ -69,7 +71,7 @@ async function disposeGenerator() {
   }
 }
 
-async function loadModel({ modelId, device, dtype, fallbackDtype, local }) {
+async function loadModel({ modelId, device, dtype, fallbackDtype, local, expectedBytes }) {
   // Solov v1 等自製模型放在網站同源 models/ 目錄；其餘模型由 Hugging Face 下載
   env.allowLocalModels = Boolean(local);
   env.allowRemoteModels = !local;
@@ -101,7 +103,7 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local }) {
       generator = await pipeline("text-generation", modelId, {
         device: attempt.device,
         dtype: attempt.dtype,
-        progress_callback: makeProgressCallback(),
+        progress_callback: makeProgressCallback(expectedBytes || 0),
       });
       loadedKey = `${modelId}|${attempt.device}|${attempt.dtype}`;
       post("loaded", {

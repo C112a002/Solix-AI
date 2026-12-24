@@ -9,6 +9,10 @@ const MODELS = [
     tag: "coding 專用",
     group: "Solov 專屬模型",
     local: true,
+    // q8 dynamic 量化在 WebGPU 上不支援（MatMulInteger），直接用 CPU 載入，
+    // 避免 WebGPU 失敗後降級重試把手機記憶體吃爆
+    wasmOnly: true,
+    expectedBytes: 135 * 1024 * 1024,
     modelId: "solov-v1",
     desc: "自製超輕量 coding 模型：SmolLM2-135M 以自建 660 筆程式資料 LoRA 微調。適合簡單函式範例與英文 coding 問答，中文不穩定，產出程式碼請人工檢查。",
     params: "135M",
@@ -260,6 +264,9 @@ const activeConv = () => state.conversations.find((c) => c.id === state.activeId
 
 function plannedBackend(model) {
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
+  if (model.wasmOnly) {
+    return { device: "wasm", dtype: model.wasmDtype, size: model.sizeWasm, label: `WASM（CPU）· ${model.wasmDtype}` };
+  }
   if (state.webgpu) {
     const dtype =
       model.webgpuDtype === "q4f16" && !state.shaderF16 && model.webgpuDtypeNoF16
@@ -1321,6 +1328,7 @@ function loadSelectedModel() {
     type: "load",
     modelId: model.modelId,
     local: Boolean(model.local),
+    expectedBytes: model.expectedBytes || 0,
     device: plan.device,
     dtype: plan.dtype,
     // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版
@@ -1402,13 +1410,15 @@ function onWorkerError(message, phase) {
       state.pendingSend = null;
     }
     setLoadProgress(0, "");
-    toast("模型載入失敗，請改選更小的模型再試");
+    toast("模型載入失敗，詳細原因顯示在模型選單");
+    updateModelUI();
+    // 必須在 updateModelUI 之後設定，否則會被選單狀態文字蓋掉
     els.modelMenuStatus.textContent =
-      `載入失敗：${message}。常見原因：網路中斷、記憶體不足或量化格式不支援，建議改選 SmolLM2-135M。`;
+      `載入失敗：${message}。常見原因：網路中斷、記憶體不足或量化格式不支援。`;
     openPopover(els.modelMenu);
-  } else {
-    toast(`生成時發生錯誤：${message}`);
+    return;
   }
+  toast(`生成時發生錯誤：${message}`);
   updateModelUI();
 }
 
