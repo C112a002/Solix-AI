@@ -7,7 +7,7 @@ import {
   env,
   TextStreamer,
   InterruptableStoppingCriteria,
-  AutoTokenizer,
+  PreTrainedTokenizer,
 } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0";
 
 env.allowLocalModels = false;
@@ -131,7 +131,12 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
       // 本地模型有時 pipeline 沒帶 tokenizer，生成時 TextStreamer 會因
       // tokenizer 為 null 報 all_special_ids 錯誤；缺了就自己補載
       if (!generator.tokenizer) {
-        generator.tokenizer = await AutoTokenizer.from_pretrained(modelId);
+        const base = new URL(`./models/${modelId}/`, self.location.href);
+        const [tokenizerJSON, tokenizerConfig] = await Promise.all([
+          fetch(new URL("tokenizer.json", base)).then((r) => r.json()),
+          fetch(new URL("tokenizer_config.json", base)).then((r) => r.json()),
+        ]);
+        generator.tokenizer = new PreTrainedTokenizer(tokenizerJSON, tokenizerConfig);
       }
       loadedKey = `${modelId}|${attempt.device}|${attempt.dtype}`;
       post("loaded", {
