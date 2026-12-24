@@ -69,7 +69,13 @@ async function disposeGenerator() {
   }
 }
 
-async function loadModel({ modelId, device, dtype, fallbackDtype }) {
+async function loadModel({ modelId, device, dtype, fallbackDtype, local }) {
+  // Solov v1 等自製模型放在網站同源 models/ 目錄；其餘模型由 Hugging Face 下載
+  env.allowLocalModels = Boolean(local);
+  env.allowRemoteModels = !local;
+  if (local) {
+    env.localModelPath = new URL("./models/", self.location.href).href;
+  }
   const key = `${modelId}|${device}|${dtype}`;
   if (generator && loadedKey === key) {
     post("loaded", { modelId, device, dtype, cached: true });

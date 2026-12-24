@@ -4,6 +4,22 @@
 
 const MODELS = [
   {
+    id: "solov-v1",
+    name: "Solov v1 索洛夫 AI",
+    tag: "coding 專用",
+    group: "Solov 專屬模型",
+    local: true,
+    modelId: "solov-v1",
+    desc: "自製超輕量 coding 模型：SmolLM2-135M 以自建 660 筆程式資料 LoRA 微調。適合簡單函式範例與英文 coding 問答，中文不穩定，產出程式碼請人工檢查。",
+    params: "135M",
+    webgpuDtype: "q8",
+    wasmDtype: "q8",
+    sizeWebgpu: "約 135 MB",
+    sizeWasm: "約 135 MB",
+    system:
+      "你是 Solov v1（索洛夫 AI），專門協助程式設計的超輕量模型。回答以程式碼範例為主，簡潔清楚；不確定時直接說明。",
+  },
+  {
     id: "smol135",
     name: "SmolLM2-135M",
     tag: "最輕量",
@@ -730,9 +746,11 @@ function renderModelOptions() {
   for (const model of [apiModel(), ...MODELS]) {
     const group = model.isApi
       ? "自備 API"
-      : model.computerOnly
-        ? "電腦限定（筆電／桌機）"
-        : "一般模型（手機可用）";
+      : model.group
+        ? model.group
+        : model.computerOnly
+          ? "電腦限定（筆電／桌機）"
+          : "一般模型（手機可用）";
     if (group !== lastGroup) {
       lastGroup = group;
       const label = document.createElement("p");
@@ -1302,6 +1320,7 @@ function loadSelectedModel() {
   ensureWorker().postMessage({
     type: "load",
     modelId: model.modelId,
+    local: Boolean(model.local),
     device: plan.device,
     dtype: plan.dtype,
     // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版
