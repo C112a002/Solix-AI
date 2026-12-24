@@ -1286,7 +1286,7 @@ async function apiGenerate(conv, model) {
 
 function ensureWorker() {
   if (state.worker) return state.worker;
-  const worker = new Worker(new URL("./worker.js?v=3", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./worker.js?v=4", import.meta.url), { type: "module" });
   worker.addEventListener("message", onWorkerMessage);
   worker.addEventListener("error", (err) => onWorkerError(err.message || "Worker 發生錯誤", "load"));
   state.worker = worker;
@@ -1359,6 +1359,18 @@ function onWorkerMessage(event) {
   const msg = event.data || {};
   if (msg.type === "progress") {
     const fileName = msg.file ? msg.file.split("/").pop() : "";
+    if (msg.percent >= 99 && !state.initTimer) {
+      const startedAt = Date.now();
+      state.initTimer = setInterval(() => {
+        const sec = Math.round((Date.now() - startedAt) / 1000);
+        setLoadProgress(
+          99,
+          sec > 240
+            ? `初始化已 ${sec} 秒，可能記憶體不足卡住；請重新整理後再試，或改用電腦／exe 版`
+            : `下載完成，正在初始化模型…（已 ${sec} 秒，手機可能需要一兩分鐘）`
+        );
+      }, 1000);
+    }
     setLoadProgress(
       msg.percent,
       msg.total > 0
@@ -1371,6 +1383,8 @@ function onWorkerMessage(event) {
     setLoadProgress(0, msg.message);
     toast("WebGPU 載入失敗，改用 CPU 重試");
   } else if (msg.type === "loaded") {
+    clearInterval(state.initTimer);
+    state.initTimer = null;
     state.loading = false;
     state.loadedId = state.selectedId;
     state.loadedDevice = msg.device;
@@ -1399,6 +1413,8 @@ function onWorkerMessage(event) {
 }
 
 function onWorkerError(message, phase) {
+  clearInterval(state.initTimer);
+  state.initTimer = null;
   const wasLoading = state.loading;
   state.loading = false;
   if (state.generating) {
