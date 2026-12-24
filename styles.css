@@ -530,11 +530,11 @@ a { color: var(--accent); }
 .field { display: grid; gap: 7px; font-weight: 600; font-size: 0.93rem; margin-bottom: 14px; }
 .field small { color: var(--muted); font-weight: 400; }
 .field input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
-.field select, .field textarea {
+.field select, .field textarea, .field input[type="text"], .field input[type="url"], .field input[type="password"] {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 12px; padding: 11px 12px; outline: none; resize: vertical;
 }
-.field select:focus, .field textarea:focus { border-color: var(--accent); }
+.field select:focus, .field textarea:focus, .field input:focus { border-color: var(--accent); outline: none; }
 .check-field { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .check-field input { width: 21px; height: 21px; accent-color: var(--accent); flex: none; }
 

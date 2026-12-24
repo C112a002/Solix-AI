@@ -93,7 +93,7 @@
             <img src="./icon.svg" alt="" width="54" height="54" class="welcome-icon">
             <h1>有什麼可以幫你的嗎？</h1>
             <p class="welcome-sub">
-              我是 Solix AI，模型直接跑在你的裝置上，不需要後端與 API Key，
+              我是 Solix AI，模型可以直接跑在你的裝置上，也可以連接你自己的 AI API，
               對話不會離開這台裝置。在下方輸入框選擇模型，第一次使用會先下載模型。
             </p>
             <div id="suggestions" class="suggestions"></div>
@@ -208,6 +208,63 @@
             <input id="idleUnloadInput" type="checkbox" checked>
             <span>閒置 10 分鐘自動卸載模型，釋放記憶體</span>
           </label>
+        </section>
+
+        <section>
+          <h3>自備 AI API</h3>
+          <p class="hint">
+            連接你自己的 AI API 後，可在輸入框模型選單選「自備 API」直接聊天，免下載模型。
+            金鑰只存在這台裝置的瀏覽器，並直接送到你填的服務商；使用 API 時，對話內容會傳送到該服務商，不再是裝置本地推理。
+          </p>
+          <label class="field">
+            <span>服務商預設</span>
+            <select id="apiPreset">
+              <option value="custom">自訂（OpenAI 相容）</option>
+              <option value="openai">OpenAI</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="groq">Groq</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="anthropic">Anthropic（Claude）</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="ollama">Ollama（本機）</option>
+              <option value="lmstudio">LM Studio（本機）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>API 類型</span>
+            <select id="apiType">
+              <option value="openai">OpenAI 相容（/chat/completions）</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Base URL</span>
+            <input id="apiBaseUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+              placeholder="https://api.openai.com/v1">
+          </label>
+          <label class="field">
+            <span>API Key</span>
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false"
+              placeholder="sk-…（本機 Ollama／LM Studio 可留空）">
+          </label>
+          <label class="field">
+            <span>模型名稱</span>
+            <input id="apiModel" type="text" autocomplete="off" spellcheck="false"
+              list="apiModelList" placeholder="例如 gpt-4o-mini">
+            <datalist id="apiModelList"></datalist>
+            <small>按「測試連線」可自動取得服務商的模型清單。</small>
+          </label>
+          <label class="field check-field">
+            <input id="apiRemember" type="checkbox" checked>
+            <span>記住金鑰（存在此瀏覽器；共用電腦請取消）</span>
+          </label>
+          <div class="data-actions">
+            <button id="apiTestBtn" class="ghost-btn" type="button">測試連線</button>
+            <button id="apiSaveBtn" class="ghost-btn" type="button">儲存並使用</button>
+            <button id="apiClearBtn" class="ghost-btn danger" type="button">清除 API 設定</button>
+          </div>
+          <p id="apiStatus" class="hint" role="status"></p>
         </section>
 
         <section>

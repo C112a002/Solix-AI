@@ -171,6 +171,8 @@ const els = {};
   "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
+  "apiPreset", "apiType", "apiBaseUrl", "apiKey", "apiModel", "apiModelList",
+  "apiRemember", "apiTestBtn", "apiSaveBtn", "apiClearBtn", "apiStatus",
 ].forEach((id) => (els[id] = $(id)));
 
 const state = {
@@ -196,12 +198,44 @@ const state = {
   idleTimer: null,
   recognition: null,
   speakingBtn: null,
+  api: null,
+  apiAbort: null,
+  genModelName: "",
+  backendLabel: "",
 };
 
-const modelById = (id) => MODELS.find((m) => m.id === id);
+// 自備 API 以虛擬模型出現在選單中；未設定時顯示為待設定
+function apiModel() {
+  if (state.api?.baseUrl && state.api?.model) {
+    return {
+      id: "api",
+      name: state.api.model,
+      tag: "自備 API",
+      isApi: true,
+      desc: `透過你自己的 API 連線（${state.api.baseUrl}），免下載模型；對話會傳送到該服務商。`,
+      params: "API",
+      system:
+        "你是 Solix AI，一個 helpful 的助理。請用繁體中文清楚地回答；不確定時直接說明，不要捏造事實。",
+    };
+  }
+  return {
+    id: "api",
+    name: "自備 API",
+    tag: "自備 API",
+    isApi: true,
+    unconfigured: true,
+    desc: "連接你自己的 OpenAI 相容、Anthropic 或 Gemini API，免下載模型。",
+    params: "API",
+    system: "",
+  };
+}
+
+const modelById = (id) =>
+  id === "api" ? apiModel() : MODELS.find((m) => m.id === id);
 
 // 電腦限定模型：手機/平板不能選取或載入；部分大模型另外需要 WebGPU
 function modelLockReason(model) {
+  if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
   if (model.computerOnly && !state.isComputer) return "僅限電腦（筆電／桌機）使用";
   if (model.webgpuOnly && !state.webgpu) return "需要 WebGPU 的電腦瀏覽器";
   return null;
@@ -209,6 +243,7 @@ function modelLockReason(model) {
 const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
 
 function plannedBackend(model) {
+  if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
   if (state.webgpu) {
     const dtype =
       model.webgpuDtype === "q4f16" && !state.shaderF16 && model.webgpuDtypeNoF16
@@ -627,6 +662,11 @@ function startEditMessage(wrap, conv, index) {
 function modelStatus() {
   const model = modelById(state.selectedId);
   if (!model) return { dot: "dot-wait", text: "選擇模型" };
+  if (model.isApi) {
+    return model.unconfigured
+      ? { dot: "dot-wait", text: "自備 API（尚未設定）" }
+      : { dot: "dot-ready", text: `${model.name} · 自備 API 已就緒` };
+  }
   if (state.loading) return { dot: "dot-loading", text: `${model.name} 載入中…` };
   if (state.loadedId === model.id) {
     return {
@@ -645,9 +685,15 @@ function updateModelUI() {
   els.modelBtnDot.className = `dot ${status.dot}`;
   els.modelStatusText.textContent = status.text;
 
-  const ready = model && state.loadedId === model.id && !state.loading;
+  const isApiReady = Boolean(model?.isApi && !model.unconfigured);
+  const ready = model && (state.loadedId === model.id || isApiReady) && !state.loading;
   els.loadBanner.hidden = Boolean(ready);
-  if (model && !ready) {
+  if (state.backendLabel) {
+    els.backendText.textContent = model?.isApi && !model.unconfigured
+      ? "自備 API 模式"
+      : state.backendLabel;
+  }
+  if (model && !ready && !model.isApi) {
     const plan = plannedBackend(model);
     els.loadBannerTitle.textContent = state.loading
       ? `正在載入 ${model.name}…`
@@ -663,7 +709,15 @@ function updateModelUI() {
   }
 
   els.loadBtn.disabled = state.loading || state.generating || Boolean(ready);
-  els.loadBtn.textContent = state.loading ? "載入中…" : ready ? "已載入" : "載入模型";
+  els.loadBtn.textContent = state.loading
+    ? "載入中…"
+    : model?.isApi
+      ? model.unconfigured
+        ? "先設定 API"
+        : "API 免載入"
+      : ready
+        ? "已載入"
+        : "載入模型";
   els.unloadBtn.disabled = !state.loadedId || state.loading || state.generating;
   els.clearCacheBtn.disabled = state.loading || state.generating;
   renderModelOptions();
@@ -673,8 +727,12 @@ function updateModelUI() {
 function renderModelOptions() {
   els.modelOptions.innerHTML = "";
   let lastGroup = null;
-  for (const model of MODELS) {
-    const group = model.computerOnly ? "電腦限定（筆電／桌機）" : "一般模型（手機可用）";
+  for (const model of [apiModel(), ...MODELS]) {
+    const group = model.isApi
+      ? "自備 API"
+      : model.computerOnly
+        ? "電腦限定（筆電／桌機）"
+        : "一般模型（手機可用）";
     if (group !== lastGroup) {
       lastGroup = group;
       const label = document.createElement("p");
@@ -688,10 +746,13 @@ function renderModelOptions() {
     const lockReason = modelLockReason(model);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "model-option" + (lockReason ? " locked" : "");
+    btn.className =
+      "model-option" + (lockReason && !model.isApi ? " locked" : "");
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(selected));
-    btn.disabled = state.loading || state.generating || Boolean(lockReason);
+    // 未設定的 API 選項保持可點，點擊前往設定
+    btn.disabled =
+      state.loading || state.generating || Boolean(lockReason && !model.isApi);
     if (lockReason) btn.title = lockReason;
     btn.innerHTML = `
       <span class="check">${selected ? icon("check") : ""}</span>
@@ -708,9 +769,13 @@ function renderModelOptions() {
     nameEl.appendChild(tag);
     btn.querySelector(".model-option-desc").textContent = model.desc;
     btn.querySelector(".model-option-meta").textContent = lockReason
-      ? `${model.params} 參數 · ${lockReason}`
-      : `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
-        (loaded ? " · 已載入" : "");
+      ? model.isApi
+        ? lockReason
+        : `${model.params} 參數 · ${lockReason}`
+      : model.isApi
+        ? "免下載 · 直接連線你自己的 API"
+        : `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
+          (loaded ? " · 已載入" : "");
     btn.addEventListener("click", () => selectModel(model.id));
     els.modelOptions.appendChild(btn);
   }
@@ -719,14 +784,24 @@ function renderModelOptions() {
     const plan = plannedBackend(model);
     els.modelMenuStatus.textContent = state.loading
       ? els.modelMenuStatus.textContent
-      : state.loadedId === model.id
-        ? `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}），可以直接聊天。`
-        : `將以 ${plan.label} 載入，下載 ${plan.size}。第一次建議使用 Wi-Fi。`;
+      : model.isApi
+        ? model.unconfigured
+          ? "尚未設定 API：點「自備 API」前往設定填入你的金鑰。"
+          : `${model.name} 透過自備 API 連線，免下載，可以直接聊天。`
+        : state.loadedId === model.id
+          ? `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}），可以直接聊天。`
+          : `將以 ${plan.label} 載入，下載 ${plan.size}。第一次建議使用 Wi-Fi。`;
   }
 }
 
 function selectModel(id) {
   const model = modelById(id);
+  if (model?.isApi && model.unconfigured) {
+    closePopovers();
+    openSettings();
+    toast("請先填入你的 API 設定");
+    return;
+  }
   const lockReason = model ? modelLockReason(model) : null;
   if (lockReason) {
     toast(lockReason);
@@ -784,12 +859,14 @@ async function detectDevice() {
   if (state.webgpu) {
     els.devWebgpu.textContent = state.shaderF16 ? "支援（含 shader-f16）" : "支援";
     els.devBackend.textContent = "WebGPU（GPU 加速）";
-    els.backendText.textContent = "WebGPU 加速";
+    state.backendLabel = "WebGPU 加速";
+    els.backendText.textContent = state.backendLabel;
     els.backendDot.className = "dot dot-ready";
   } else {
     els.devWebgpu.textContent = "不支援";
     els.devBackend.textContent = "WASM（CPU，較慢）";
-    els.backendText.textContent = "CPU 模式（WASM）";
+    state.backendLabel = "CPU 模式（WASM）";
+    els.backendText.textContent = state.backendLabel;
     els.backendDot.className = "dot dot-loading";
   }
 
@@ -824,6 +901,346 @@ async function detectDevice() {
   updateModelUI();
 }
 
+/* ---------- 自備 AI API ---------- */
+
+const API_PRESETS = {
+  custom: { type: "openai", baseUrl: "", model: "" },
+  openai: { type: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  deepseek: { type: "openai", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  groq: { type: "openai", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  openrouter: { type: "openai", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+  anthropic: { type: "anthropic", baseUrl: "https://api.anthropic.com", model: "" },
+  gemini: { type: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash" },
+  ollama: { type: "openai", baseUrl: "http://localhost:11434/v1", model: "llama3.2" },
+  lmstudio: { type: "openai", baseUrl: "http://localhost:1234/v1", model: "" },
+};
+
+function loadApiSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("solix-api") || "null");
+    if (!saved?.baseUrl || !saved?.model) return;
+    const apiKey =
+      saved.apiKey || sessionStorage.getItem("solix-api-key") || "";
+    state.api = { ...saved, apiKey };
+    els.apiPreset.value = saved.preset || "custom";
+    els.apiType.value = saved.type || "openai";
+    els.apiBaseUrl.value = saved.baseUrl;
+    els.apiKey.value = apiKey;
+    els.apiModel.value = saved.model;
+    els.apiRemember.checked = Boolean(saved.apiKey);
+    els.apiStatus.textContent = `已設定：${saved.model}（${saved.baseUrl}）`;
+  } catch {
+    state.api = null;
+  }
+}
+
+function readApiForm() {
+  const baseUrl = els.apiBaseUrl.value.trim().replace(/\/+$/, "");
+  const model = els.apiModel.value.trim();
+  const apiKey = els.apiKey.value.trim();
+  const type = els.apiType.value;
+  const preset = els.apiPreset.value;
+  if (!baseUrl || !model) throw new Error("請填入 Base URL 與模型名稱。");
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error("Base URL 格式不正確。");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Base URL 必須以 http:// 或 https:// 開頭。");
+  }
+  const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (!apiKey && !isLocal) throw new Error("請填入 API Key（本機服務可留空）。");
+  return { type, baseUrl, model, apiKey, preset };
+}
+
+function saveApiSettings() {
+  let api;
+  try {
+    api = readApiForm();
+  } catch (err) {
+    els.apiStatus.textContent = err.message;
+    toast(err.message);
+    return;
+  }
+  state.api = api;
+  const remember = els.apiRemember.checked;
+  const { apiKey, ...rest } = api;
+  localStorage.setItem(
+    "solix-api",
+    JSON.stringify(remember ? api : rest)
+  );
+  if (remember) sessionStorage.removeItem("solix-api-key");
+  else sessionStorage.setItem("solix-api-key", apiKey);
+  els.apiStatus.textContent = `已儲存：${api.model}（${api.baseUrl}）${remember ? "" : "；金鑰只保留到關閉分頁"}`;
+  selectModel("api");
+  toast("已切換到自備 API 模型");
+}
+
+function clearApiSettings() {
+  state.api = null;
+  localStorage.removeItem("solix-api");
+  sessionStorage.removeItem("solix-api-key");
+  els.apiKey.value = "";
+  els.apiModel.value = "";
+  els.apiBaseUrl.value = "";
+  els.apiModelList.innerHTML = "";
+  els.apiStatus.textContent = "已清除 API 設定與金鑰。";
+  if (state.selectedId === "api") {
+    state.selectedId = state.recommendedId;
+    localStorage.setItem("solix-model", state.selectedId);
+  }
+  updateModelUI();
+  toast("已清除 API 設定");
+}
+
+function apiHeaders(api) {
+  const headers = { "Content-Type": "application/json" };
+  if (api.type === "anthropic") {
+    if (api.apiKey) headers["x-api-key"] = api.apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+    headers["anthropic-dangerous-direct-browser-access"] = "true";
+  } else if (api.type === "gemini") {
+    if (api.apiKey) headers["x-goog-api-key"] = api.apiKey;
+  } else if (api.apiKey) {
+    headers.Authorization = `Bearer ${api.apiKey}`;
+  }
+  return headers;
+}
+
+async function apiFetchError(res) {
+  let detail = "";
+  try {
+    const data = await res.json();
+    detail =
+      data?.error?.message || data?.error?.code || data?.message || "";
+  } catch {
+    detail = "";
+  }
+  return new Error(`API 回應 ${res.status}${detail ? `：${detail}` : ""}`);
+}
+
+function apiNetworkError(err) {
+  if (err instanceof TypeError) {
+    return new Error(
+      "無法連線到 API。可能是網路問題，或該服務商不允許瀏覽器直接呼叫（CORS）。" +
+        "可改用 OpenRouter、Groq 等支援瀏覽器呼叫的服務；本機 Ollama 請設定 OLLAMA_ORIGINS 允許此網站。"
+    );
+  }
+  return err;
+}
+
+async function testApiConnection() {
+  let api;
+  try {
+    api = readApiForm();
+  } catch (err) {
+    els.apiStatus.textContent = err.message;
+    return;
+  }
+  els.apiTestBtn.disabled = true;
+  els.apiStatus.textContent = "測試連線中…";
+  try {
+    const path =
+      api.type === "anthropic"
+        ? "/v1/models"
+        : "/models";
+    const res = await fetch(`${api.baseUrl}${path}`, {
+      headers: apiHeaders(api),
+    });
+    if (!res.ok) throw await apiFetchError(res);
+    const data = await res.json();
+    const ids = (data.data || data.models || [])
+      .map((m) => String(m.id || m.name || "").replace(/^models\//, ""))
+      .filter(Boolean);
+    els.apiModelList.innerHTML = "";
+    for (const id of ids.slice(0, 200)) {
+      const opt = document.createElement("option");
+      opt.value = id;
+      els.apiModelList.appendChild(opt);
+    }
+    if (!els.apiModel.value.trim() && ids.length) {
+      els.apiModel.value = ids[0];
+    }
+    els.apiStatus.textContent = ids.length
+      ? `連線成功，取得 ${ids.length} 個模型，可在模型名稱欄位下拉選擇。`
+      : "連線成功，但服務商沒有回傳模型清單，請手動填入模型名稱。";
+  } catch (err) {
+    els.apiStatus.textContent = apiNetworkError(err).message;
+  } finally {
+    els.apiTestBtn.disabled = false;
+  }
+}
+
+async function* readSse(res) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const data = trimmed.slice(5).trim();
+      if (data && data !== "[DONE]") {
+        try {
+          yield JSON.parse(data);
+        } catch {
+          /* 忽略無法解析的片段 */
+        }
+      }
+    }
+  }
+}
+
+async function apiGenerate(conv, model) {
+  const api = state.api;
+  const messages = buildPromptMessages(conv, model);
+  const temperature = Number(els.tempInput.value);
+  const maxTokens = Number(els.maxTokensInput.value);
+  const started = performance.now();
+  const controller = new AbortController();
+  state.apiAbort = controller;
+  let usageTokens = 0;
+
+  const onDelta = (text) => {
+    if (!text) return;
+    state.streamText += text;
+    if (state.streamEl) {
+      state.streamEl.innerHTML =
+        renderMarkdown(stripThink(state.streamText)) ||
+        '<span class="typing-dot"></span>';
+      scrollToBottom();
+    }
+  };
+
+  try {
+    if (api.type === "anthropic") {
+      const system = messages.find((m) => m.role === "system")?.content || "";
+      const chat = messages.filter((m) => m.role !== "system");
+      const res = await fetch(`${api.baseUrl}/v1/messages`, {
+        method: "POST",
+        headers: apiHeaders(api),
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: api.model,
+          max_tokens: maxTokens,
+          temperature,
+          system,
+          messages: chat,
+          stream: true,
+        }),
+      });
+      if (!res.ok) throw await apiFetchError(res);
+      for await (const event of readSse(res)) {
+        if (event.type === "content_block_delta") onDelta(event.delta?.text);
+        if (event.type === "message_delta") {
+          usageTokens = event.usage?.output_tokens || usageTokens;
+        }
+        if (event.type === "error") {
+          throw new Error(event.error?.message || "Anthropic API 發生錯誤");
+        }
+      }
+    } else if (api.type === "gemini") {
+      const system = messages.find((m) => m.role === "system")?.content || "";
+      const contents = messages
+        .filter((m) => m.role !== "system")
+        .map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        }));
+      const res = await fetch(
+        `${api.baseUrl}/models/${encodeURIComponent(api.model)}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          headers: apiHeaders(api),
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents,
+            generationConfig: { temperature, maxOutputTokens: maxTokens },
+          }),
+        }
+      );
+      if (!res.ok) throw await apiFetchError(res);
+      for await (const event of readSse(res)) {
+        const parts = event.candidates?.[0]?.content?.parts || [];
+        onDelta(parts.map((p) => p.text || "").join(""));
+        usageTokens =
+          event.usageMetadata?.candidatesTokenCount || usageTokens;
+      }
+    } else {
+      // OpenAI 相容；部分新模型不接受 max_tokens / temperature，失敗時調整參數重試一次
+      const attempt = (body) =>
+        fetch(`${api.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: apiHeaders(api),
+          signal: controller.signal,
+          body: JSON.stringify(body),
+        });
+      let res = await attempt({
+        model: api.model,
+        messages,
+        stream: true,
+        temperature,
+        max_tokens: maxTokens,
+      });
+      if (res.status === 400) {
+        const err = await apiFetchError(res.clone());
+        if (/max_tokens|max_completion_tokens|temperature/i.test(err.message)) {
+          res = await attempt({
+            model: api.model,
+            messages,
+            stream: true,
+            max_completion_tokens: maxTokens,
+          });
+        }
+      }
+      if (!res.ok) throw await apiFetchError(res);
+      for await (const event of readSse(res)) {
+        onDelta(event.choices?.[0]?.delta?.content || "");
+        usageTokens = event.usage?.completion_tokens || usageTokens;
+      }
+    }
+    const elapsedMs = performance.now() - started;
+    const tokenCount =
+      usageTokens || Math.max(1, Math.round(state.streamText.length / 2));
+    finishGeneration({
+      text: state.streamText,
+      tokenCount,
+      elapsedMs,
+      tokensPerSecond: tokenCount / (elapsedMs / 1000),
+    });
+  } catch (err) {
+    const elapsedMs = performance.now() - started;
+    if (err?.name === "AbortError") {
+      finishGeneration({
+        text: state.streamText,
+        tokenCount: Math.max(1, Math.round(state.streamText.length / 2)),
+        elapsedMs,
+        tokensPerSecond: 0,
+      });
+      toast("已停止生成");
+    } else {
+      const message = apiNetworkError(err).message;
+      finishGeneration({
+        text: state.streamText,
+        error: true,
+        errorMessage: state.streamText
+          ? `${state.streamText}\n\n（生成中斷：${message}）`
+          : `API 生成失敗：${message}`,
+      });
+    }
+  } finally {
+    state.apiAbort = null;
+  }
+}
+
 /* ---------- Worker / 推理 ---------- */
 
 function ensureWorker() {
@@ -846,6 +1263,14 @@ function killWorker() {
 function loadSelectedModel() {
   const model = modelById(state.selectedId);
   if (!model || state.loading || state.generating) return;
+  if (model.isApi) {
+    if (model.unconfigured) {
+      closePopovers();
+      openSettings();
+      toast("請先填入你的 API 設定");
+    }
+    return;
+  }
   const lockReason = modelLockReason(model);
   if (lockReason) {
     toast(lockReason);
@@ -960,7 +1385,9 @@ function buildPromptMessages(conv, model) {
 }
 
 function startGeneration(conv) {
-  const model = modelById(state.loadedId);
+  const model =
+    state.selectedId === "api" ? apiModel() : modelById(state.loadedId);
+  state.genModelName = model?.name || "";
   state.generating = true;
   state.streamText = "";
   state.streamConvId = conv.id;
@@ -980,6 +1407,10 @@ function startGeneration(conv) {
   updateModelUI();
   updateSendButton();
 
+  if (model?.isApi) {
+    apiGenerate(conv, model);
+    return;
+  }
   ensureWorker().postMessage({
     type: "generate",
     messages: buildPromptMessages(conv, model),
@@ -988,17 +1419,19 @@ function startGeneration(conv) {
   });
 }
 
-function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error }) {
+function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error, errorMessage }) {
   state.generating = false;
   const conv = state.conversations.find((c) => c.id === state.streamConvId) || activeConv();
   const finalText = stripThink(text || state.streamText || "").trim();
   const displayText =
-    finalText || (error ? "生成失敗，請再試一次，或改選更小的模型。" : "模型沒有產生回覆，請換個問法再試。");
+    errorMessage ||
+    finalText ||
+    (error ? "生成失敗，請再試一次，或改選更小的模型。" : "模型沒有產生回覆，請換個問法再試。");
 
   let stats = "";
   if (!error && tokenCount) {
     stats =
-      `${modelById(state.loadedId)?.name || ""} · ${tokenCount} tokens · ${(elapsedMs / 1000).toFixed(1)} 秒` +
+      `${state.genModelName || modelById(state.loadedId)?.name || ""} · ${tokenCount} tokens · ${(elapsedMs / 1000).toFixed(1)} 秒` +
       (tokensPerSecond ? ` · 約 ${tokensPerSecond.toFixed(1)} tokens/秒` : "");
   }
 
@@ -1022,7 +1455,15 @@ function sendMessage(text, attachments = state.attachments) {
   if (!content && !attachments.length) return;
   if (state.generating) return;
 
-  if (!state.loadedId || state.loadedId !== state.selectedId) {
+  if (state.selectedId === "api" && !state.api) {
+    openSettings();
+    toast("請先填入你的 API 設定");
+    return;
+  }
+  if (
+    state.selectedId !== "api" &&
+    (!state.loadedId || state.loadedId !== state.selectedId)
+  ) {
     state.pendingSend = { text: content, attachments: [...attachments] };
     state.attachments = [];
     renderAttachments();
@@ -1361,9 +1802,26 @@ function bindEvents() {
     }
   });
   els.stopBtn.addEventListener("click", () => {
-    state.worker?.postMessage({ type: "stop" });
+    if (state.apiAbort) {
+      state.apiAbort.abort();
+    } else {
+      state.worker?.postMessage({ type: "stop" });
+    }
     toast("正在停止生成…");
   });
+
+  els.apiPreset.addEventListener("change", () => {
+    const preset = API_PRESETS[els.apiPreset.value];
+    if (!preset) return;
+    els.apiType.value = preset.type;
+    if (preset.baseUrl) els.apiBaseUrl.value = preset.baseUrl;
+    if (preset.model && !els.apiModel.value.trim()) {
+      els.apiModel.value = preset.model;
+    }
+  });
+  els.apiTestBtn.addEventListener("click", testApiConnection);
+  els.apiSaveBtn.addEventListener("click", saveApiSettings);
+  els.apiClearBtn.addEventListener("click", clearApiSettings);
 
   els.messages.addEventListener("click", (e) => {
     const copyBtn = e.target.closest(".code-copy");
@@ -1526,6 +1984,7 @@ function restoreSettings() {
 
 bindEvents();
 restoreSettings();
+loadApiSettings();
 loadConversations();
 if (!state.activeId) {
   state.conversations.unshift({
