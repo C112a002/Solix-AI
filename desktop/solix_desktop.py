@@ -55,7 +55,15 @@ class Solov:
         for m in self.history:
             text += f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n"
         text += "<|im_start|>assistant\n"
-        return self.tok.encode(text).ids
+        # tokenizers 新版移除了 Tokenizer.encode，改用 encode_batch 相容
+        if hasattr(self.tok, "encode"):
+            return self.tok.encode(text).ids
+        return self.tok.encode_batch([text])[0].ids
+
+    def _decode(self, ids):
+        if hasattr(self.tok, "decode"):
+            return self.tok.decode(ids)
+        return self.tok.decode_batch([ids])[0]
 
     def generate(self, user_text, max_new_tokens=512, temperature=0.7,
                  repetition_penalty=1.1, on_token=None):
@@ -96,9 +104,9 @@ class Solov:
                 break
             generated.append(next_id)
             if on_token:
-                on_token(self.tok.decode(generated))
+                on_token(self._decode(generated))
             cur = np.array([[next_id]], dtype=np.int64)
-        reply = self.tok.decode(generated).strip()
+        reply = self._decode(generated).strip()
         self.history.append({"role": "assistant", "content": reply})
         return reply
 
