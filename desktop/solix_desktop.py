@@ -104,7 +104,8 @@ class Solov:
                 break
             generated.append(next_id)
             if on_token:
-                on_token(self._decode(generated))
+                # 多位元組字元被切一半時 decode 會出現 �，先扣住尾端不送出
+                on_token(self._decode(generated).rstrip("�"))
             cur = np.array([[next_id]], dtype=np.int64)
         reply = self._decode(generated).strip()
         self.history.append({"role": "assistant", "content": reply})
