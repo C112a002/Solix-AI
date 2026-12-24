@@ -20,8 +20,8 @@ from onnx import TensorProto
 SHARD_CAP = 48 * 1024 * 1024
 
 
-def main(model_dir):
-    proto_path = os.path.join(model_dir, "model_quantized.onnx")
+def main(model_dir, proto_name="model_quantized.onnx"):
+    proto_path = os.path.join(model_dir, proto_name)
     model = onnx.load(proto_path, load_external_data=True)
 
     tensors = []
@@ -45,7 +45,7 @@ def main(model_dir):
             shards.append([bytearray(raw), [(t, 0, len(raw))]])
 
     for i, (data, entries) in enumerate(shards):
-        name = "model_quantized.onnx_data" if i == 0 else f"model_quantized.onnx_data_{i}"
+        name = f"{proto_name}_data" if i == 0 else f"{proto_name}_data_{i}"
         with open(os.path.join(model_dir, name), "wb") as f:
             f.write(data)
         for t, offset, length in entries:
@@ -65,4 +65,7 @@ def main(model_dir):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".")
+    main(
+        sys.argv[1] if len(sys.argv) > 1 else ".",
+        sys.argv[2] if len(sys.argv) > 2 else "model_quantized.onnx",
+    )
