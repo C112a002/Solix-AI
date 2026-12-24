@@ -21,7 +21,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install onnxruntime tokenizers numpy pyinstaller
+        run: pip install "onnxruntime>=1.20,<1.24" "tokenizers==0.20.3" "numpy<2.3" pyinstaller
 
       - name: Assemble model files
         shell: pwsh
