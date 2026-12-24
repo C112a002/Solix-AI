@@ -934,13 +934,14 @@ function loadApiSettings() {
   }
 }
 
-function readApiForm() {
+function readApiForm({ allowMissingModel = false } = {}) {
   const baseUrl = els.apiBaseUrl.value.trim().replace(/\/+$/, "");
   const model = els.apiModel.value.trim();
   const apiKey = els.apiKey.value.trim();
   const type = els.apiType.value;
   const preset = els.apiPreset.value;
-  if (!baseUrl || !model) throw new Error("請填入 Base URL 與模型名稱。");
+  if (!baseUrl || (!model && !allowMissingModel))
+    throw new Error("請填入 Base URL 與模型名稱。");
   let url;
   try {
     url = new URL(baseUrl);
@@ -950,9 +951,12 @@ function readApiForm() {
   if (!["http:", "https:"].includes(url.protocol)) {
     throw new Error("Base URL 必須以 http:// 或 https:// 開頭。");
   }
+  // Anthropic 程式會自己加 /v1，使用者貼上含 /v1 的網址時先去掉，避免 /v1/v1
+  const normalizedBaseUrl =
+    type === "anthropic" ? baseUrl.replace(/\/v1$/, "") : baseUrl;
   const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (!apiKey && !isLocal) throw new Error("請填入 API Key（本機服務可留空）。");
-  return { type, baseUrl, model, apiKey, preset };
+  return { type, baseUrl: normalizedBaseUrl, model, apiKey, preset };
 }
 
 function saveApiSettings() {
@@ -1034,7 +1038,7 @@ function apiNetworkError(err) {
 async function testApiConnection() {
   let api;
   try {
-    api = readApiForm();
+    api = readApiForm({ allowMissingModel: true });
   } catch (err) {
     els.apiStatus.textContent = err.message;
     return;
@@ -1096,6 +1100,18 @@ async function* readSse(res) {
       }
     }
   }
+  // 連線結束時若最後一筆 data: 沒有換行結尾，也要處理，不能遺失最後一段文字
+  const tail = buffer.trim();
+  if (tail.startsWith("data:")) {
+    const data = tail.slice(5).trim();
+    if (data && data !== "[DONE]") {
+      try {
+        yield JSON.parse(data);
+      } catch {
+        /* 忽略無法解析的片段 */
+      }
+    }
+  }
 }
 
 async function apiGenerate(conv, model) {
@@ -1130,7 +1146,7 @@ async function apiGenerate(conv, model) {
         body: JSON.stringify({
           model: api.model,
           max_tokens: maxTokens,
-          temperature,
+          temperature: Math.min(temperature, 1), // Anthropic 上限 1.0，滑桿最高 1.2
           system,
           messages: chat,
           stream: true,
@@ -1380,7 +1396,16 @@ function onWorkerError(message, phase) {
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   const system = custom || model.system;
-  const recent = conv.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+  const recent = [];
+  for (const m of conv.messages.slice(-10)) {
+    const content = (m.content || "").trim();
+    if (!content) continue; // 空訊息會被 Anthropic 等 API 拒絕
+    const last = recent[recent.length - 1];
+    if (last && last.role === m.role) last.content += "\n\n" + content;
+    else recent.push({ role: m.role, content });
+  }
+  // slice(-10) 可能切在 assistant 開頭；Anthropic/Gemini 要求第一則是 user
+  while (recent.length && recent[0].role !== "user") recent.shift();
   return [{ role: "system", content: system }, ...recent];
 }
 
