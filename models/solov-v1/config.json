@@ -33,7 +33,8 @@
       "q4f16": "float16"
     },
     "use_external_data_format": {
-      "model_quantized.onnx": 3
+      "model_quantized.onnx": 3,
+      "model_fp16.onnx": 6
     }
   },
   "transformers_version": "4.46.3",
