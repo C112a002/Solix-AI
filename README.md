@@ -4,6 +4,13 @@
 預設模型直接在瀏覽器裡執行、免 API Key，你輸入的內容不會離開裝置；
 也可以連接你自己的 AI API（自備金鑰）使用雲端或本機服務的大模型。
 
+## Windows x64 桌面版（exe）
+
+不想受瀏覽器記憶體與快取限制，可下載 Windows x64 桌面版：
+到本儲存庫的 Releases 下載 `SolixAI.exe` 直接執行，內含 Solov v1 索洛夫 AI
+模型與原生 ONNX Runtime 推理，免安裝、免網路。原始碼在 `desktop/`，
+由 GitHub Actions（`.github/workflows/build-windows.yml`）在 Windows 上打包。
+
 ## 特色
 
 介面採 ChatGPT / Claude 風格的簡潔聊天版面：左側對話欄、中央聊天區，
@@ -40,11 +47,11 @@
 
 ## 模型一覽
 
-### Solov 專屬模型
+### Solix 專屬模型
 
 | 模型 | 定位 | 下載（量化） | 說明 |
 | --- | --- | --- | --- |
-| Solov v1 索洛夫 AI | coding 專用，手機可用 | 約 135 MB（q8） | 自製模型：以 SmolLM2-135M-Instruct（Apache-2.0）為基礎，用自建 660 筆程式指令資料 LoRA 微調、合併權重、q8 量化並轉 ONNX，模型檔案放在本儲存庫 `models/solov-v1/`，由網站同源載入。適合簡單函式範例與英文 coding 問答；135M 中文不穩定，產出程式碼請人工檢查。資料集與訓練腳本在 `solov-v1/`，模型卡見 `models/solov-v1/README.md`。 |
+| Solov v1 索洛夫 AI | 無審查，手機可用 | 約 135 MB（q8） | 自製模型：以 SmolLM2-135M-Instruct（Apache-2.0）為基礎，用自建 660 筆程式指令資料 LoRA 微調、合併權重、q8 量化並轉 ONNX，模型檔案放在本儲存庫 `models/solov-v1/`，由網站同源載入。適合簡單函式範例與英文 coding 問答；135M 中文不穩定，產出程式碼請人工檢查。資料集與訓練腳本在 `solov-v1/`，模型卡見 `models/solov-v1/README.md`。 |
 
 ### 一般模型（手機可用）
 
