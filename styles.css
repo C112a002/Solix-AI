@@ -450,6 +450,14 @@ a { color: var(--accent); }
   border-radius: 12px; text-align: left;
 }
 .model-option:hover { background: var(--surface-hover); }
+.model-group-label {
+  margin: 12px 10px 4px; font-size: 0.76rem; font-weight: 700;
+  color: var(--muted); letter-spacing: 0.04em;
+}
+.model-group-label:first-child { margin-top: 4px; }
+.model-option.locked { opacity: 0.5; cursor: not-allowed; }
+.model-option.locked:hover { background: transparent; }
+.model-option.locked .model-tag { color: var(--muted); }
 .model-option .check { width: 20px; flex: none; color: var(--accent); display: grid; place-items: center; margin-top: 2px; }
 .model-option .check svg { width: 17px; height: 17px; }
 .model-option-main { flex: 1; min-width: 0; }

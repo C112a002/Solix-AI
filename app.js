@@ -48,9 +48,10 @@ const MODELS = [
   {
     id: "qwen15",
     name: "Qwen2.5-1.5B",
-    tag: "進階",
+    tag: "電腦限定",
+    computerOnly: true,
     modelId: "onnx-community/Qwen2.5-1.5B-Instruct",
-    desc: "最聰明、中文最好，但下載超過 1 GB，只建議旗艦手機或電腦。",
+    desc: "筆電輕量入門：中文明顯比手機模型好，下載超過 1 GB。",
     params: "1.5B",
     webgpuDtype: "q4f16",
     webgpuDtypeNoF16: "q4",
@@ -59,6 +60,56 @@ const MODELS = [
     sizeWasm: "約 1.5 GB",
     system:
       "你是 Solix AI，一個完全在使用者裝置上執行的助理。請用繁體中文簡潔、清楚地回答；不確定時直接說明，不要捏造事實。",
+  },
+  {
+    id: "smol17",
+    name: "SmolLM2-1.7B",
+    tag: "電腦限定",
+    computerOnly: true,
+    modelId: "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    desc: "筆電輕量：指令遵循與英文能力強，官方 ONNX 量化版。",
+    params: "1.7B",
+    webgpuDtype: "q4f16",
+    webgpuDtypeNoF16: "q4",
+    wasmDtype: "q8",
+    sizeWebgpu: "約 0.9～1.4 GB",
+    sizeWasm: "約 1.7 GB",
+    system:
+      "You are Solix AI, a helpful assistant running entirely on the user's computer. Answer clearly and concisely. If the user writes in Traditional Chinese, reply in Traditional Chinese. If you are unsure, say so instead of making things up.",
+  },
+  {
+    id: "llama32-3b",
+    name: "Llama-3.2-3B",
+    tag: "電腦限定",
+    computerOnly: true,
+    webgpuOnly: true,
+    modelId: "onnx-community/Llama-3.2-3B-Instruct-ONNX",
+    desc: "筆電進階：3B 通用聊天模型，需要 WebGPU 與較多記憶體。",
+    params: "3B",
+    webgpuDtype: "q4f16",
+    webgpuDtypeNoF16: "q4",
+    wasmDtype: "q4",
+    sizeWebgpu: "約 2.4 GB",
+    sizeWasm: "需要 WebGPU",
+    system:
+      "You are Solix AI, a helpful assistant running entirely on the user's computer. Answer clearly and concisely. If the user writes in Traditional Chinese, reply in Traditional Chinese. If you are unsure, say so instead of making things up.",
+  },
+  {
+    id: "qwen3-4b",
+    name: "Qwen3-4B",
+    tag: "電腦限定",
+    computerOnly: true,
+    webgpuOnly: true,
+    modelId: "onnx-community/Qwen3-4B-ONNX",
+    desc: "筆電最強：4B 中文與推理最佳，需要 WebGPU，建議 16 GB 記憶體筆電。",
+    params: "4B",
+    webgpuDtype: "q4f16",
+    webgpuDtypeNoF16: "q4",
+    wasmDtype: "q4",
+    sizeWebgpu: "約 2.4～2.8 GB",
+    sizeWasm: "需要 WebGPU",
+    system:
+      "你是 Solix AI，一個完全在使用者電腦上執行的助理。請用繁體中文清楚地回答；不確定時直接說明，不要捏造事實。/no_think",
   },
 ];
 
@@ -117,12 +168,13 @@ const els = {};
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
   "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput",
-  "systemPromptInput", "devBackend", "devWebgpu", "devMemory", "devCores",
+  "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
 ].forEach((id) => (els[id] = $(id)));
 
 const state = {
+  isComputer: false,
   webgpu: false,
   shaderF16: false,
   deviceMemory: null,
@@ -147,6 +199,13 @@ const state = {
 };
 
 const modelById = (id) => MODELS.find((m) => m.id === id);
+
+// 電腦限定模型：手機/平板不能選取或載入；部分大模型另外需要 WebGPU
+function modelLockReason(model) {
+  if (model.computerOnly && !state.isComputer) return "僅限電腦（筆電／桌機）使用";
+  if (model.webgpuOnly && !state.webgpu) return "需要 WebGPU 的電腦瀏覽器";
+  return null;
+}
 const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
 
 function plannedBackend(model) {
@@ -251,6 +310,14 @@ function renderMarkdown(text) {
   }
   closeList();
   return out.join("");
+}
+
+// Qwen3 等思考模型可能輸出 <think>…</think>，介面上只顯示正式回答
+function stripThink(text) {
+  let out = text.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const open = out.indexOf("<think>");
+  if (open !== -1) out = out.slice(0, open);
+  return out;
 }
 
 function stripMarkdown(text) {
@@ -605,16 +672,27 @@ function updateModelUI() {
 
 function renderModelOptions() {
   els.modelOptions.innerHTML = "";
+  let lastGroup = null;
   for (const model of MODELS) {
+    const group = model.computerOnly ? "電腦限定（筆電／桌機）" : "一般模型（手機可用）";
+    if (group !== lastGroup) {
+      lastGroup = group;
+      const label = document.createElement("p");
+      label.className = "model-group-label";
+      label.textContent = group;
+      els.modelOptions.appendChild(label);
+    }
     const plan = plannedBackend(model);
     const selected = model.id === state.selectedId;
     const loaded = model.id === state.loadedId;
+    const lockReason = modelLockReason(model);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "model-option";
+    btn.className = "model-option" + (lockReason ? " locked" : "");
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(selected));
-    btn.disabled = state.loading || state.generating;
+    btn.disabled = state.loading || state.generating || Boolean(lockReason);
+    if (lockReason) btn.title = lockReason;
     btn.innerHTML = `
       <span class="check">${selected ? icon("check") : ""}</span>
       <span class="model-option-main">
@@ -629,9 +707,10 @@ function renderModelOptions() {
     tag.textContent = model.id === state.recommendedId ? `${model.tag} · 推薦` : model.tag;
     nameEl.appendChild(tag);
     btn.querySelector(".model-option-desc").textContent = model.desc;
-    btn.querySelector(".model-option-meta").textContent =
-      `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
-      (loaded ? " · 已載入" : "");
+    btn.querySelector(".model-option-meta").textContent = lockReason
+      ? `${model.params} 參數 · ${lockReason}`
+      : `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
+        (loaded ? " · 已載入" : "");
     btn.addEventListener("click", () => selectModel(model.id));
     els.modelOptions.appendChild(btn);
   }
@@ -647,6 +726,12 @@ function renderModelOptions() {
 }
 
 function selectModel(id) {
+  const model = modelById(id);
+  const lockReason = model ? modelLockReason(model) : null;
+  if (lockReason) {
+    toast(lockReason);
+    return;
+  }
   state.selectedId = id;
   localStorage.setItem("solix-model", id);
   updateModelUI();
@@ -662,7 +747,22 @@ function setLoadProgress(percent, text) {
 
 /* ---------- 裝置偵測 ---------- */
 
+function detectIsComputer() {
+  // 筆電/桌機才算電腦；手機與平板（含 iPad 桌面版 UA）不開放電腦限定模型
+  if (navigator.userAgentData?.mobile) return false;
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua)) return false;
+  if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return false;
+  return true;
+}
+
 async function detectDevice() {
+  state.isComputer = detectIsComputer();
+  if (els.devKind) {
+    els.devKind.textContent = state.isComputer
+      ? "電腦（筆電／桌機）"
+      : "手機／平板";
+  }
   els.devCores.textContent = navigator.hardwareConcurrency
     ? `${navigator.hardwareConcurrency} 核心`
     : "無法偵測";
@@ -695,7 +795,12 @@ async function detectDevice() {
 
   let recommended;
   let reason;
-  if (state.deviceMemory !== null && state.deviceMemory <= 2) {
+  if (state.isComputer && state.webgpu) {
+    recommended = "qwen15";
+    reason =
+      "偵測到你是電腦用戶並支援 WebGPU，推薦筆電輕量的 Qwen2.5-1.5B；" +
+      "記憶體充足可再往上選 SmolLM2-1.7B、Llama-3.2-3B 或 Qwen3-4B（皆電腦限定）。";
+  } else if (state.deviceMemory !== null && state.deviceMemory <= 2) {
     recommended = "smol135";
     reason = "偵測到裝置記憶體較小，推薦最輕量的 SmolLM2-135M。";
   } else if (state.webgpu && (state.deviceMemory === null || state.deviceMemory >= 6)) {
@@ -712,7 +817,10 @@ async function detectDevice() {
   els.recommendText.textContent = reason;
 
   const saved = localStorage.getItem("solix-model");
-  state.selectedId = modelById(saved) ? saved : recommended;
+  const savedModel = modelById(saved);
+  // 手機上若之前選過電腦限定模型，自動切回推薦模型，避免誤載入
+  state.selectedId =
+    savedModel && !modelLockReason(savedModel) ? saved : recommended;
   updateModelUI();
 }
 
@@ -738,6 +846,12 @@ function killWorker() {
 function loadSelectedModel() {
   const model = modelById(state.selectedId);
   if (!model || state.loading || state.generating) return;
+  const lockReason = modelLockReason(model);
+  if (lockReason) {
+    toast(lockReason);
+    state.pendingSend = null;
+    return;
+  }
   if (state.loadedId === model.id) return;
   state.loading = true;
   state.loadedId = null;
@@ -749,7 +863,8 @@ function loadSelectedModel() {
     modelId: model.modelId,
     device: plan.device,
     dtype: plan.dtype,
-    fallbackDtype: model.wasmDtype,
+    // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版
+    fallbackDtype: model.webgpuOnly ? null : model.wasmDtype,
   });
 }
 
@@ -802,7 +917,8 @@ function onWorkerMessage(event) {
   } else if (msg.type === "token") {
     state.streamText += msg.text;
     if (state.streamEl) {
-      state.streamEl.innerHTML = renderMarkdown(state.streamText);
+      state.streamEl.innerHTML = renderMarkdown(stripThink(state.streamText)) ||
+        '<span class="typing-dot"></span>';
       scrollToBottom(false);
     }
   } else if (msg.type === "done") {
@@ -875,7 +991,7 @@ function startGeneration(conv) {
 function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error }) {
   state.generating = false;
   const conv = state.conversations.find((c) => c.id === state.streamConvId) || activeConv();
-  const finalText = (text || state.streamText || "").trim();
+  const finalText = stripThink(text || state.streamText || "").trim();
   const displayText =
     finalText || (error ? "生成失敗，請再試一次，或改選更小的模型。" : "模型沒有產生回覆，請換個問法再試。");
 

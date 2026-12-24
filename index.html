@@ -222,6 +222,7 @@
         <section>
           <h3>你的裝置</h3>
           <dl class="device-grid">
+            <div><dt>裝置類型</dt><dd id="devKind">偵測中…</dd></div>
             <div><dt>運算後端</dt><dd id="devBackend">偵測中…</dd></div>
             <div><dt>WebGPU</dt><dd id="devWebgpu">偵測中…</dd></div>
             <div><dt>裝置記憶體</dt><dd id="devMemory">—</dd></div>
@@ -243,8 +244,9 @@
         <section>
           <h3>關於</h3>
           <p class="hint">
-            Solix AI 使用 Transformers.js 在瀏覽器本地執行量化小模型（SmolLM2、Qwen2.5，皆 Apache-2.0）。
-            第一次載入需下載模型（約 140 MB～1.5 GB，建議 Wi-Fi），之後快取在瀏覽器可離線使用。
+            Solix AI 使用 Transformers.js 在瀏覽器本地執行量化小模型（SmolLM2、Qwen2.5／Qwen3 為 Apache-2.0，Llama-3.2 為 Meta Llama 授權）。
+            第一次載入需下載模型（手機模型約 140～800 MB、電腦限定模型約 1～2.8 GB，建議 Wi-Fi），之後快取在瀏覽器可離線使用。
+            1.5B 以上模型僅限電腦（筆電／桌機）用戶，手機與平板無法選取；3B／4B 另外需要 WebGPU。
             小模型適合短回答、摘要、翻譯與簡單問答；4～6 GB RAM 裝置建議用 360M 以下模型。
           </p>
         </section>
