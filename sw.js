@@ -3,7 +3,7 @@
 // 模型檔案由 Transformers.js 自己用 Cache API 快取，這裡不攔截跨網域請求，
 // 避免把上百 MB 的模型下載捲進 Service Worker。
 
-const CACHE_NAME = "solix-shell-v12";
+const CACHE_NAME = "solix-shell-v13";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -46,19 +46,16 @@ self.addEventListener("fetch", (event) => {
   // 跨網域（Hugging Face 模型、CDN 程式庫）直接放行，不經手
   if (url.origin !== self.location.origin) return;
 
-  // 同網域：先用快取快速開啟，背景再更新（stale-while-revalidate）
+  // 同網域：網路優先，確保修復立即生效；離線時才用快取外殼
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request, { ignoreSearch: true }))
   );
 });
