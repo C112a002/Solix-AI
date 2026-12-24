@@ -77,17 +77,22 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
   env.allowRemoteModels = !local;
   if (local) {
     env.localModelPath = new URL("./models/", self.location.href).href;
-    // 模型描述檔（.onnx）曾修正 external data 引用方式；清掉快取中的舊版
-    // 描述檔強制重新抓取，權重分片保留快取不用重下載
+    // Solov 權重曾改為張量分片格式；清掉快取中的舊版模型檔案強制重新抓取。
+    // 用標記快取確保只清一次，之後正常使用模型快取不用重下載。
     try {
-      for (const name of await caches.keys()) {
-        if (!/transformers/i.test(name)) continue;
-        const cache = await caches.open(name);
-        for (const req of await cache.keys()) {
-          if (req.url.endsWith("/onnx/model_quantized.onnx")) {
-            await cache.delete(req);
+      const meta = await caches.open("solix-meta");
+      const marker = new URL("./solov-shards-v3", self.location.href).href;
+      if (!(await meta.match(marker))) {
+        for (const name of await caches.keys()) {
+          if (!/transformers/i.test(name)) continue;
+          const cache = await caches.open(name);
+          for (const req of await cache.keys()) {
+            if (req.url.includes("/models/solov-v1/onnx/")) {
+              await cache.delete(req);
+            }
           }
         }
+        await meta.put(marker, new Response("1"));
       }
     } catch (_) {
       // 快取清理失敗不阻擋載入
