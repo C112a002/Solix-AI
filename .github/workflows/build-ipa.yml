@@ -1,0 +1,43 @@
+name: Build unsigned IPA (sideload)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project ios/SolixAI.xcodeproj \
+            -scheme SolixAI \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath /tmp/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find /tmp/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "app: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r SolixAI-unsigned.ipa Payload
+          ls -la SolixAI-unsigned.ipa
+      - name: Publish IPA to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ipa-v1 >/dev/null 2>&1 || gh release create ipa-v1 --title "Solix AI iOS 未簽名 IPA（側載）" --notes "未簽名 IPA，請用 AltStore / SideStore / Sideloadly 等工具以自己的 Apple ID 簽名後側載安裝。App 內以 WKWebView 載入 Solix AI，裝置端模型透過 WebGPU 在手機上執行。"
+          gh release upload ipa-v1 SolixAI-unsigned.ipa --clobber
