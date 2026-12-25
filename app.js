@@ -17,6 +17,9 @@ const MODELS = [
     params: "135M",
     webgpuDtype: "fp16",
     wasmDtype: "q8",
+    // iOS 的 WASM q8 初始化會卡死（實測 631 秒）：iOS 上只准走 WebGPU，
+    // 偵測不到 WebGPU 就直接擋下，WebGPU 載入失敗也不自動降級回 WASM
+    noWasmOnIOS: true,
     sizeWebgpu: "約 263 MB",
     sizeWasm: "約 135 MB",
     system:
@@ -196,6 +199,7 @@ const els = {};
 
 const state = {
   isComputer: false,
+  isIOS: false,
   webgpu: false,
   shaderF16: false,
   deviceMemory: null,
@@ -257,6 +261,8 @@ function modelLockReason(model) {
   if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
   if (model.computerOnly && !state.isComputer) return "僅限電腦（筆電／桌機）使用";
   if (model.webgpuOnly && !state.webgpu) return "需要 WebGPU 的電腦瀏覽器";
+  if (model.noWasmOnIOS && state.isIOS && !state.webgpu)
+    return "需要 WebGPU 才能載入（iOS 的 CPU 版會卡住），請改用電腦或 exe 版";
   return null;
 }
 const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
@@ -855,8 +861,16 @@ function detectIsComputer() {
   return true;
 }
 
+function detectIsIOS() {
+  const ua = navigator.userAgent || "";
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPad 桌面版 UA 會偽裝成 Mac，靠觸控點數分辨
+  return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+}
+
 async function detectDevice() {
   state.isComputer = detectIsComputer();
+  state.isIOS = detectIsIOS();
   if (els.devKind) {
     els.devKind.textContent = state.isComputer
       ? "電腦（筆電／桌機）"
@@ -1333,8 +1347,12 @@ function loadSelectedModel() {
         : model.expectedBytes || 0,
     device: plan.device,
     dtype: plan.dtype,
-    // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版
-    fallbackDtype: model.webgpuOnly ? null : model.wasmDtype,
+    // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版；
+    // Solov 在 iOS 上也不降級，WASM q8 在 iOS 會卡死，失敗就直接顯示錯誤
+    fallbackDtype:
+      model.webgpuOnly || (model.noWasmOnIOS && state.isIOS)
+        ? null
+        : model.wasmDtype,
   });
 }
 
