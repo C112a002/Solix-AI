@@ -3,20 +3,36 @@
 核心範例為手寫、正確可執行的程式碼；以多種提問方式（繁中/英文/解釋/範例）
 程式化生成變體。輸出 dataset.jsonl，每筆 {instruction, response, category}。
 """
-import json, random, collections
+import argparse, collections, json, os, random
 
-random.seed(42)
+parser = argparse.ArgumentParser(description="產生 Solov v1 自建 coding 指令微調資料集")
+parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset.jsonl"))
+parser.add_argument("--seed", type=int, default=42)
+args = parser.parse_args()
+
+random.seed(args.seed)
 rows = []
+seen = set()
+deduped = 0
+
 def add(instruction, response, category):
-    rows.append({"instruction": instruction.strip(), "response": response.strip(), "category": category})
+    global deduped
+    inst = instruction.strip()
+    resp = response.strip()
+    key = (inst, resp)
+    if key in seen:
+        deduped += 1
+        return
+    seen.add(key)
+    rows.append({"instruction": inst, "response": resp, "category": category})
 
 IDENTITY_ZH = [
     "我是 Solov v1（索洛夫 AI），一個專注於程式設計的超輕量 AI 模型。我以開源的 SmolLM2-135M 為基礎，用自建的 coding 資料集微調而成，直接在你的裝置上執行。適合回答簡單的程式問題、寫小函式、解釋概念與協助除錯；複雜的大型專案請再人工檢查。",
-    "你好，我是索洛夫 AI（Solov v1），專門幫你寫程式的超輕量模型。我擅長 JavaScript、Python、HTML/CSS 的小範例、演算法入門與除錯提示，模型小、速度快、可離線使用。",
+    "你好，我是索洛夫 AI（Solov v1），專門幫你寫程式的超輕量模型。我擅長 JavaScript、TypeScript、Python、SQL、HTML/CSS 的小範例、演算法入門與除錯提示，模型小、速度快、可離線使用。",
     "我是 Solov v1，一個 coding 專用的輕量模型（135M 參數級）。把你想寫的函式或遇到的錯誤貼給我，我會用簡潔的程式碼與說明回答。",
 ]
 IDENTITY_EN = [
-    "I am Solov v1, a tiny coding-focused AI model fine-tuned from the open-source SmolLM2-135M. I run entirely on your device and help with small functions, code explanations, and debugging in JavaScript, Python, HTML, and CSS.",
+    "I am Solov v1, a tiny coding-focused AI model fine-tuned from the open-source SmolLM2-135M. I run entirely on your device and help with small functions, code explanations, and debugging in JavaScript, TypeScript, Python, SQL, HTML, and CSS.",
     "Hi, I'm Solov v1 (索洛夫 AI), an ultra-lightweight model specialized in coding. Ask me for small code examples, algorithm basics, or debugging help.",
 ]
 for q in ["你是誰？", "自我介紹一下", "你是什麼模型？", "索洛夫 AI 是什麼？", "你能做什麼？",
@@ -26,14 +42,14 @@ for q in ["你是誰？", "自我介紹一下", "你是什麼模型？", "索洛
 for q in ["Who are you?", "Introduce yourself.", "What can you do?", "What is Solov v1?"]:
     for a in IDENTITY_EN:
         add(q, a, "identity")
-# 身份 + 能力邊界
+# 身份 + 能力邊界（避免重複塞相同 (q, a)）
 for q, a in [
-    ("你會寫程式嗎？", "會，我專注於 coding：可以寫 JavaScript、Python、HTML/CSS 的小函式與範例，解釋程式碼，協助找 bug，也能介紹排序、搜尋等演算法。"),
+    ("你會寫程式嗎？", "會，我專注於 coding：可以寫 JavaScript、TypeScript、Python、SQL、HTML/CSS 的小函式與範例，解釋程式碼，協助找 bug，也能介紹排序、搜尋等演算法。"),
     ("你能幫我寫整個大型專案嗎？", "我是 135M 的超輕量模型，適合小函式、範例與概念解釋。大型專案建議拆成小任務逐一問我，並人工檢查與測試我給的程式碼。"),
     ("你需要連網嗎？", "不需要。Solov v1 是在你的裝置上本地執行的模型，下載後可離線使用，你輸入的程式碼不會離開裝置。"),
     ("你的回答一定正確嗎？", "不一定。我是超輕量模型，回答可能出錯。請實際執行與測試我給的程式碼，重要用途務必人工檢查。"),
+    ("你支援哪些程式語言？", "最常見的是 JavaScript、TypeScript、Python、SQL、HTML/CSS 與 Bash/Git 指令，都能提供簡潔的範例與除錯說明。"),
 ]:
-    add(q, a, "identity")
     add(q, a, "identity")
 
 # 核心範例：(主題中文, 主題英文, 語言, 程式碼, 中文說明, 英文說明)
@@ -158,6 +174,34 @@ JS = [
   "async function load() {\n  try {\n    const data = await getJson('/api/data');\n    console.log(data);\n  } catch (err) {\n    console.error('載入失敗', err);\n  }\n}",
   "await 的 Promise 若 reject，會跳到 catch，和同步 try/catch 用法相同。",
   "A rejected awaited promise jumps to catch, just like synchronous code."),
+ ("fetch 加上逾時取消", "add a timeout to fetch", "javascript",
+  "async function fetchWithTimeout(url, ms = 5000) {\n  const ctrl = new AbortController();\n  const timer = setTimeout(() => ctrl.abort(), ms);\n  try {\n    const res = await fetch(url, { signal: ctrl.signal });\n    if (!res.ok) throw new Error('HTTP ' + res.status);\n    return await res.json();\n  } finally {\n    clearTimeout(timer);\n  }\n}",
+  "用 AbortController 取消逾時請求，並在 finally 清除計時器避免洩漏。",
+  "Use AbortController to cancel timed-out requests and clear the timer in finally."),
+ ("把陣列切成固定大小的小塊", "chunk an array into fixed sizes", "javascript",
+  "function chunk(arr, size) {\n  const out = [];\n  for (let i = 0; i < arr.length; i += size) {\n    out.push(arr.slice(i, i + size));\n  }\n  return out;\n}\nconsole.log(chunk([1, 2, 3, 4, 5], 2)); // [[1,2],[3,4],[5]]",
+  "以 size 為步長 slice，建立固定大小的子陣列。",
+  "Slice in steps of size to produce fixed-size subarrays."),
+ ("攤平巢狀陣列", "flatten a nested array", "javascript",
+  "const nested = [1, [2, [3, 4]], 5];\nconsole.log(nested.flat(Infinity)); // [1, 2, 3, 4, 5]",
+  "Array.prototype.flat(Infinity) 會攤平任意深度的巢狀陣列。",
+  "Array.prototype.flat(Infinity) flattens arrays nested to any depth."),
+ ("async 重試並延遲 backoff", "retry an async operation with backoff", "javascript",
+  "async function retry(fn, tries = 3, delay = 300) {\n  let err;\n  for (let i = 0; i < tries; i++) {\n    try { return await fn(); }\n    catch (e) { err = e; await new Promise(r => setTimeout(r, delay * (i + 1))); }\n  }\n  throw err;\n}",
+  "失敗後線性拉長等待時間再重試，全部失敗才拋出最後一次錯誤。",
+  "Retry with increasing delay after each failure, rethrowing the last error."),
+ ("解析 URL 與查詢參數", "parse a URL and query parameters", "javascript",
+  "const u = new URL('https://example.com/search?q=solix&page=2');\nconsole.log(u.hostname); // 'example.com'\nconsole.log(u.searchParams.get('page')); // '2'",
+  "內建 URL 物件能安全解析網域、路徑與查詢參數，不需手動切字串。",
+  "The built-in URL class parses host, path, and query params safely."),
+ ("格式化金額貨幣", "format currency with Intl.NumberFormat", "javascript",
+  "const fmt = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', maximumFractionDigits: 0 });\nconsole.log(fmt.format(1250)); // '$1,250'",
+  "Intl.NumberFormat 依語系與幣別自動加上千分位與符號。",
+  "Intl.NumberFormat adds locale-appropriate grouping and currency symbols."),
+ ("轉換物件的值", "transform object values with Object.entries", "javascript",
+  "const prices = { apple: 30, banana: 20 };\nconst doubled = Object.fromEntries(\n  Object.entries(prices).map(([k, v]) => [k, v * 2])\n);",
+  "用 Object.entries 轉成陣列做 map，再用 Object.fromEntries 轉回物件。",
+  "Convert with Object.entries, map key-value pairs, and rebuild via Object.fromEntries."),
 ]
 
 PY = [
@@ -257,10 +301,6 @@ PY = [
   "import requests\n\nres = requests.get('https://example.com', timeout=10)\nres.raise_for_status()\nprint(res.text[:100])",
   "記得設 timeout 避免無限等待，raise_for_status 讓 HTTP 錯誤拋出例外。",
   "Always set a timeout; raise_for_status turns HTTP errors into exceptions."),
- ("虛擬環境 venv", "create a virtual environment", "bash",
-  "python3 -m venv .venv\nsource .venv/bin/activate\npip install requests",
-  "venv 隔離專案的套件版本，避免和系統 Python 互相干擾。",
-  "venv isolates project dependencies from the system Python."),
  ("檢查型別", "check types", "python",
   "x = 42\nprint(type(x))          # <class 'int'>\nprint(isinstance(x, int))  # True",
   "isinstance 會考慮繼承關係，判斷型別時比 type() == 更合適。",
@@ -281,6 +321,38 @@ PY = [
   "users = [{'name': 'Bob', 'age': 30}, {'name': 'Ann', 'age': 25}]\nusers.sort(key=lambda u: u['age'])",
   "key 指定排序依據，這裡依 age 由小到大。",
   "The key function picks the sort field, here age ascending."),
+ ("用 dataclass 定義資料結構", "define a dataclass", "python",
+  "from dataclasses import dataclass\n\n@dataclass\nclass User:\n    name: str\n    age: int\n\nprint(User('Ann', 25))",
+  "dataclass 自動產生 __init__、__repr__ 與 __eq__，減少樣板程式碼。",
+  "dataclass auto-generates __init__, __repr__, and __eq__."),
+ ("用 pathlib 操作路徑與列出檔案", "list files with pathlib", "python",
+  "from pathlib import Path\n\nfor p in Path('src').rglob('*.py'):\n    print(p.name, p.stat().st_size)",
+  "pathlib 比 os.path 更直覺且跨平台，rglob 可遞迴搜尋檔案。",
+  "pathlib is cleaner and cross-platform; rglob searches recursively."),
+ ("用 defaultdict 分組", "group items with defaultdict", "python",
+  "from collections import defaultdict\n\ngroups = defaultdict(list)\nfor name, dept in [('Ann', 'eng'), ('Bob', 'sales'), ('Eve', 'eng')]:\n    groups[dept].append(name)",
+  "key 不存在時會自動建立空 list，省略手動判斷。",
+  "defaultdict(list) creates missing keys automatically."),
+ ("讀取與寫入 CSV", "read CSV with DictReader", "python",
+  "import csv\n\nwith open('users.csv', encoding='utf-8') as f:\n    rows = list(csv.DictReader(f))\nprint(rows[0]['name'])",
+  "DictReader 用標題列當鍵名，每列轉成 dict 方便取值。",
+  "DictReader turns each row into a dict keyed by the header line."),
+ ("用 lru_cache 快取遞迴結果", "memoize a function with lru_cache", "python",
+  "from functools import lru_cache\n\n@lru_cache(maxsize=None)\ndef fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)",
+  "lru_cache 自動快取相同參數的回傳值，讓費氏數列從指數時間變 O(n)。",
+  "lru_cache memoizes calls by arguments, turning exponential recursion into O(n)."),
+ ("用 asyncio.gather 平行執行非同步任務", "run coroutines concurrently with asyncio.gather", "python",
+  "import asyncio\n\nasync def task(n):\n    await asyncio.sleep(0.1)\n    return n * 2\n\nasync def main():\n    res = await asyncio.gather(task(1), task(2), task(3))\n    print(res)  # [2, 4, 6]",
+  "asyncio.gather 同時排程多個 coroutine，並依原順序回傳結果。",
+  "asyncio.gather schedules multiple coroutines concurrently and preserves result order."),
+ ("攤平巢狀清單", "flatten a nested list", "python",
+  "def flatten(items):\n    out = []\n    for x in items:\n        if isinstance(x, list):\n            out.extend(flatten(x))\n        else:\n            out.append(x)\n    return out",
+  "遇到子清單就遞迴展開，否則直接加入結果。",
+  "Recursively extend when encountering a sublist, otherwise append."),
+ ("用 contextmanager 寫自訂資源管理", "write a custom context manager", "python",
+  "from contextlib import contextmanager\nimport time\n\n@contextmanager\ndef timer(label):\n    t0 = time.perf_counter()\n    try:\n        yield\n    finally:\n        print(f'{label}: {time.perf_counter() - t0:.3f}s')",
+  "yield 之前是進入區塊、finally 是離開區塊，可用於計時或釋放資源。",
+  "Code before yield runs on enter; finally runs on exit."),
 ]
 
 WEB = [
@@ -324,6 +396,92 @@ WEB = [
   ".row {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n}",
   "space-between 把第一個與最後一個推到兩端，適合標題列。",
   "space-between pushes items to both ends; great for headers."),
+ ("原生 HTML dialog 彈窗", "create a native HTML dialog modal", "html",
+  "<dialog id=\"modal\">\n  <p>確定要刪除嗎？</p>\n  <button onclick=\"modal.close()\">關閉</button>\n</dialog>\n<button onclick=\"modal.showModal()\">開啟彈窗</button>",
+  "原生 <dialog> 內建焦點鎖定、遮罩與 Esc 關閉，不必依賴外部套件。",
+  "Native <dialog> provides backdrop, focus handling, and Esc-to-close out of the box."),
+ ("固定寬高比容器 aspect-ratio", "keep a 16:9 aspect ratio container", "css",
+  ".video-box {\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  overflow: hidden;\n}\n.video-box img { width: 100%; height: 100%; object-fit: cover; }",
+  "aspect-ratio 保持 16:9 比例，object-fit: cover 讓圖片不變形填滿容器。",
+  "aspect-ratio keeps 16:9 proportions while object-fit: cover avoids distortion."),
+ ("表格在手機上橫向捲動", "make a table horizontally scrollable", "css",
+  ".table-wrap {\n  width: 100%;\n  overflow-x: auto;\n}\n.table-wrap table { border-collapse: collapse; width: 100%; }",
+  "把表格包在 overflow-x: auto 容器裡，小螢幕不會撐破版面。",
+  "Wrap tables in overflow-x: auto so narrow viewports scroll cleanly."),
+ ("流體字體大小 clamp()", "responsive fluid font size with clamp", "css",
+  "h1 {\n  font-size: clamp(1.5rem, 4vw, 2.5rem);\n}",
+  "clamp(最小, 理想, 最大) 讓字體隨視窗寬度平滑縮放。",
+  "clamp(min, preferred, max) scales font size smoothly across viewports."),
+]
+
+TS = [
+ ("定義介面與可選屬性", "define an interface with optional fields", "typescript",
+  "interface User {\n  id: number;\n  name: string;\n  email?: string;\n}\nconst u: User = { id: 1, name: 'Ann' };",
+  "屬性後面加 `?` 表示可省略；TypeScript 會在編譯期檢查欄位型別。",
+  "Suffix optional fields with `?`; TypeScript validates shapes at compile time."),
+ ("泛型取得陣列第一個元素", "write a generic first element helper", "typescript",
+  "function first<T>(items: readonly T[]): T | undefined {\n  return items[0];\n}",
+  "泛型 `<T>` 保留輸入陣列的元素型別，空陣列會回傳 `undefined`。",
+  "The generic `<T>` preserves the element type and returns `undefined` if empty."),
+ ("使用 Partial 與 Omit 工具型別", "use Partial and Omit utility types", "typescript",
+  "interface Todo { id: number; title: string; done: boolean }\ntype CreateTodo = Omit<Todo, 'id'>;\ntype PatchTodo = Partial<CreateTodo>;",
+  "Omit 移除不需要的欄位（例如自動產生的 id），Partial 把所有欄位變為可選。",
+  "Omit drops fields like auto-generated id; Partial makes remaining fields optional."),
+ ("型別保護 type guard", "write a custom type guard", "typescript",
+  "function isString(value: unknown): value is string {\n  return typeof value === 'string';\n}",
+  "回傳 `value is string` 後，在 if 區塊內 TypeScript 會自動縮小型別。",
+  "Returning `value is string` narrows the type inside conditional branches."),
+ ("可辨識聯集 discriminated union", "model state with a discriminated union", "typescript",
+  "type LoadState<T> =\n  | { status: 'loading' }\n  | { status: 'ok'; data: T }\n  | { status: 'error'; message: string };",
+  "用共同的 literal 欄位（status）區分不同狀態，switch 時能確保完整處理。",
+  "A shared literal discriminant like `status` enables exhaustive narrowing."),
+ ("非同步 fetch 回傳指定型別", "type an async fetch helper", "typescript",
+  "async function fetchJson<T>(url: string): Promise<T> {\n  const res = await fetch(url);\n  if (!res.ok) throw new Error(`HTTP ${res.status}`);\n  return (await res.json()) as T;\n}",
+  "回傳型別 `Promise<T>` 方便呼叫端取得補全；重要外部資料建議搭配 schema 驗證。",
+  "Returning `Promise<T>` helps callers; validate untrusted payloads at runtime."),
+ ("用 as const 建立唯讀列舉", "create a literal union using as const", "typescript",
+  "const ROLES = ['admin', 'editor', 'viewer'] as const;\ntype Role = (typeof ROLES)[number];",
+  "as const 把陣列元素鎖成字面量型別，再用索引存取得到 `'admin' | 'editor' | 'viewer'`。",
+  "as const locks literal types; indexing with `[number]` derives the union."),
+ ("用 Record 對應鍵值型別", "use Record for typed dictionaries", "typescript",
+  "type Lang = 'zh' | 'en';\nconst labels: Record<Lang, string> = {\n  zh: '繁體中文',\n  en: 'English',\n};",
+  "Record<K, V> 確保每個鍵都已提供對應的值，漏填會在編譯時報錯。",
+  "Record<K, V> guarantees every union key is mapped."),
+]
+
+SQL = [
+ ("條件篩選並排序", "filter and sort rows with WHERE and ORDER BY", "sql",
+  "SELECT id, name, score\nFROM students\nWHERE score >= 60\nORDER BY score DESC\nLIMIT 20;",
+  "WHERE 先篩選符合條件的資料，ORDER BY DESC 由高到低排序，LIMIT 限制筆數。",
+  "WHERE filters rows, ORDER BY DESC sorts highest first, and LIMIT caps output."),
+ ("兩張表 INNER JOIN", "join two tables with INNER JOIN", "sql",
+  "SELECT o.id, u.name, o.total\nFROM orders o\nINNER JOIN users u ON o.user_id = u.id;",
+  "INNER JOIN 只保留兩張表都有對應鍵值的資料列。",
+  "INNER JOIN returns only rows with matching keys in both tables."),
+ ("找出沒有下單的使用者", "find users with no orders using LEFT JOIN", "sql",
+  "SELECT u.id, u.name\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE o.id IS NULL;",
+  "LEFT JOIN 保留所有使用者，再篩選右表為 NULL 的列即可找到無訂單者。",
+  "LEFT JOIN keeps every user; filtering WHERE o.id IS NULL finds unmatched ones."),
+ ("分組統計並篩選群組", "group and filter aggregates with HAVING", "sql",
+  "SELECT user_id, COUNT(*) AS order_count, SUM(total) AS spent\nFROM orders\nGROUP BY user_id\nHAVING COUNT(*) >= 3;",
+  "WHERE 篩選原始資料列，HAVING 篩選 GROUP BY 聚合後的群組。",
+  "WHERE filters individual rows; HAVING filters aggregated groups."),
+ ("新增、更新與刪除資料", "insert update and delete rows", "sql",
+  "INSERT INTO users (name, email) VALUES ('Ann', 'ann@example.com');\nUPDATE users SET name = 'Anna' WHERE id = 1;\nDELETE FROM users WHERE id = 1;",
+  "執行 UPDATE 或 DELETE 前務必確認 WHERE 條件，以免誤改整張表。",
+  "Always double-check your WHERE clause before running UPDATE or DELETE."),
+ ("使用 CTE 讓複雜查詢更好讀", "simplify a query with a CTE", "sql",
+  "WITH active_users AS (\n  SELECT id, name FROM users WHERE active = 1\n)\nSELECT a.name, COUNT(o.id) AS orders\nFROM active_users a\nLEFT JOIN orders o ON o.user_id = a.id\nGROUP BY a.id, a.name;",
+  "CTE（WITH 子句）把子查詢命名出來，層次清楚且方便維護。",
+  "A CTE (WITH clause) names an intermediate result set for clarity."),
+ ("視窗函式 ROW_NUMBER 排名", "rank rows per group using ROW_NUMBER", "sql",
+  "SELECT dept, name, salary,\n  ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS rk\nFROM employees;",
+  "PARTITION BY 依部門各自編號，不會像 GROUP BY 一樣合併掉原本的資料列。",
+  "PARTITION BY numbers rows within each group without collapsing them."),
+ ("建立資料表與索引", "create a table with foreign key and index", "sql",
+  "CREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL REFERENCES users(id),\n  total NUMERIC(10, 2) NOT NULL\n);\nCREATE INDEX idx_orders_user_id ON orders(user_id);",
+  "外鍵確保關聯正確，在常用的查詢/JOIN 欄位建索引能明顯加速讀取。",
+  "Foreign keys enforce integrity; indexing join/filter columns speeds reads."),
 ]
 
 DEBUG = [
@@ -347,6 +505,16 @@ DEBUG = [
   "先量測再優化：用 console.time / time 模組或 profiler 找出最花時間的段落。常見原因：巢狀迴圈 O(n²)、重複查詢資料庫、迴圈內做 I/O。改演算法通常比微優化有效。"),
  ("undefined 和 null 差別", "undefined vs null",
   "undefined 表示「還沒賦值」（變數宣告未給值、函式沒 return）；null 表示「刻意設為空」。檢查兩者可用 `x == null`，只檢查其一用 `===`。"),
+ ("瀏覽器出現 CORS 錯誤怎麼解", "how to fix CORS errors",
+  "CORS 是瀏覽器安全限制，代表後端回應沒帶允許來源的 `Access-Control-Allow-Origin` 標頭。修法：在後端設定允許的前端網域、開發時用代理（proxy）轉發，本機 Ollama 則設定 `OLLAMA_ORIGINS`。"),
+ ("Python 出現 KeyError", "KeyError in Python",
+  "代表字典裡沒有這個 key。可用 `d.get('key', default)` 安全取值，或在存取前檢查 `if 'key' in d:`。"),
+ ("Python 出現 TypeError: 'NoneType' object is not subscriptable", "NoneType object is not subscriptable in Python",
+  "代表你對 `None` 使用了索引（例如 `res[0]`）。常見原因是函式忘了 `return`、`list.sort()` 原地排序回傳 None，或查詢結果為空。先印出變數確認並加上 `is not None` 判斷。"),
+ ("JavaScript 印出 Promise { <pending> }", "why does JS print Promise pending",
+  "因為呼叫 async 函式或 fetch 後忘了加上 `await` 或 `.then()`，拿到的是 Promise 物件本身而非解析後的值。記得在 async 函式裡 `await` 它。"),
+ ("git push 被拒絕 non-fast-forward", "git push rejected non-fast-forward",
+  "代表遠端分支有你本機還沒有的 commit。先執行 `git pull --rebase` 把遠端更新拉回來並解決衝突，再重新 `git push`（不要隨便用 `--force` 覆蓋共用分支）。"),
 ]
 
 CONCEPTS = [
@@ -370,6 +538,16 @@ CONCEPTS = [
   "DFS 沿一條路走到底再回頭，用堆疊或遞迴；BFS 一層一層擴散，用佇列，能找到無權重圖的最短路徑。兩者時間都是 O(V+E)。"),
  ("什麼是 REST API", "what is a REST API",
   "REST 用 HTTP 方法操作資源：GET 讀取、POST 新增、PUT/PATCH 更新、DELETE 刪除，URL 表示資源（/users/1），狀態碼表示結果（200 成功、404 找不到、500 伺服器錯誤）。"),
+ ("常見 HTTP 狀態碼意義", "common HTTP status codes",
+  "200 成功、201 已建立、204 無內容；301/302 轉址；400 請求錯誤、401 未登入、403 無權限、404 找不到、429 請求過多；500 伺服器錯誤、502/503 服務暫時無法使用。"),
+ ("JWT 和 Session 差別", "JWT vs session authentication",
+  "Session 把登入狀態存在伺服器，瀏覽器只帶 session ID cookie，撤銷容易但需要共享儲存；JWT 把簽章過的資料放在 token 裡，伺服器無狀態驗證，適合分散式 API，但發出去後要靠短效期或黑名單撤銷。"),
+ ("什麼是 SQL Injection 怎麼防範", "what is SQL injection and how to prevent it",
+  "SQL Injection 是把使用者輸入直接拼接進 SQL 字串，讓攻擊者改寫查詢邏輯。防範方式是一律使用參數化查詢（prepared statements / placeholders），絕不字串拼接 SQL。"),
+ ("git merge 和 git rebase 差別", "git merge vs git rebase",
+  "merge 會保留雙邊歷史並建立一個 merge commit；rebase 會把你的 commit 接到目標分支最新點上，歷史成一直線。已推送到共用分支的歷史不要 rebase。"),
+ ("Docker 容器和虛擬機差別", "Docker container vs virtual machine",
+  "虛擬機模擬整套硬體並執行獨立 OS，啟動慢、佔資源多；Docker 容器共用宿主機 kernel 只隔離程序與檔案系統，體積小、啟動快，適合部署微服務。"),
 ]
 
 GIT = [
@@ -385,12 +563,18 @@ GIT = [
  ("復原最後一次 commit 但保留修改", "undo the last commit keeping changes", "bash",
   "git reset --soft HEAD~1",
   "--soft 只移動 HEAD，修改留在暫存區，可以重新 commit。已推送的 commit 不要這樣改。"),
+ ("取消 git add 暫存", "unstage a file in git", "bash",
+  "git restore --staged path/to/file",
+  "把檔案移出暫存區，但保留工作目錄裡的修改內容。"),
  ("暫存工作進度 stash", "stash work in progress", "bash",
   "git stash\ngit stash list\ngit stash pop",
   "stash 把未完成的修改先收起來，切換分支處理急事後再 pop 回來。"),
  ("查看提交歷史", "view commit history", "bash",
   "git log --oneline --graph --all -20",
   "一行一個 commit 並畫出分支圖，快速看專案演進。"),
+ ("建立 Python 虛擬環境 venv", "create a Python virtual environment", "bash",
+  "python3 -m venv .venv\nsource .venv/bin/activate\npip install requests",
+  "venv 隔離專案的套件版本，避免和系統 Python 互相干擾。"),
  ("列出檔案與切換目錄", "list files and change directory", "bash",
   "ls -la\ncd ~/projects\npwd",
   "ls -la 列出含隱藏檔的詳細資訊，cd 切換目錄，pwd 顯示目前位置。"),
@@ -403,14 +587,69 @@ GIT = [
  ("查看連接埠占用", "check which process uses a port", "bash",
   "lsof -i :3000\n# 或\nss -tlnp | grep 3000",
   "開發伺服器起不來常是 port 被占用，先找出占用程序再決定是否結束它。"),
+ ("用 curl 送出 JSON POST 請求", "send a JSON POST request with curl", "bash",
+  "curl -X POST https://example.com/api/items \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"name\":\"solix\"}'",
+  "-H 指定 Content-Type，-d 帶入 JSON 內文，適合快速測試 API。"),
+ ("打包與解壓縮 tar.gz", "compress and extract tar.gz", "bash",
+  "tar -czf archive.tar.gz folder/\ntar -xzf archive.tar.gz",
+  "c 建立、x 解開、z 用 gzip、f 指定檔名。"),
+]
+
+# Bug 修復訓練資料：(lang, 問題描述, 錯誤程式碼, 修復後程式碼, 原因與修法)
+BUGFIX = [
+ ("python", "函式的預設參數是空清單，導致每次呼叫資料累加",
+  "def add_item(item, items=[]):\n    items.append(item)\n    return items",
+  "def add_item(item, items=None):\n    if items is None:\n        items = []\n    items.append(item)\n    return items",
+  "Python 預設參數只在定義函式時建立一次，可變物件會被多次呼叫共用；改用 `None` 並在函式內初始化。"),
+ ("python", "用索引存取最後一個元素出現 IndexError",
+  "nums = [10, 20, 30]\nprint(nums[len(nums)])",
+  "nums = [10, 20, 30]\nprint(nums[-1])  # 或 nums[len(nums) - 1]",
+  "索引從 0 開始，最後一個索引是 `len(nums) - 1`，也可直接用 `nums[-1]`。"),
+ ("python", "字串相加數字出現 TypeError",
+  "age = 20\nprint('年齡：' + age)",
+  "age = 20\nprint(f'年齡：{age}')",
+  "Python 不會自動把整數轉成字串拼接；使用 f-string 或 `str(age)`。"),
+ ("python", "sort() 之後賦值變成 None",
+  "nums = [3, 1, 2]\nresult = nums.sort()\nprint(result)",
+  "nums = [3, 1, 2]\nresult = sorted(nums)\nprint(result)  # [1, 2, 3]",
+  "`list.sort()` 是原地排序並回傳 `None`；需要新清單請用 `sorted(nums)`。"),
+ ("javascript", "array.map() 裡用了大括號卻忘了 return，結果都是 undefined",
+  "const doubled = [1, 2, 3].map(n => { n * 2 });",
+  "const doubled = [1, 2, 3].map(n => n * 2);",
+  "箭頭函式加了 `{}` 就需要明確寫 `return`，或省略大括號做隱式回傳。"),
+ ("javascript", "for 迴圈用 var 搭配 setTimeout，印出全部都是 3",
+  "for (var i = 0; i < 3; i++) {\n  setTimeout(() => console.log(i), 10);\n}",
+  "for (let i = 0; i < 3; i++) {\n  setTimeout(() => console.log(i), 10);\n}",
+  "`var` 只有函式作用域，迴圈結束後 `i` 已變成 3；改用 `let` 讓每次迭代擁有獨立區塊作用域。"),
+ ("javascript", "數字陣列用 sort() 排序結果是 [1, 10, 2]",
+  "const nums = [10, 2, 1];\nnums.sort();\nconsole.log(nums);",
+  "const nums = [10, 2, 1];\nnums.sort((a, b) => a - b);\nconsole.log(nums); // [1, 2, 10]",
+  "預設 `sort()` 會轉成字串依字典序排列；數字排序要傳入比較函式 `(a, b) => a - b`。"),
+ ("javascript", "async 函式沒有檢查 res.ok 就直接解析 JSON",
+  "async function load(url) {\n  const res = await fetch(url);\n  return res.json();\n}",
+  "async function load(url) {\n  const res = await fetch(url);\n  if (!res.ok) throw new Error('HTTP ' + res.status);\n  return res.json();\n}",
+  "fetch 對 HTTP 404/500 不會 reject，必須先檢查 `res.ok` 再呼叫 `res.json()`。"),
 ]
 
 def code_response(lang, code, explain, intro):
     return f"{intro}\n\n```{lang}\n{code}\n```\n\n{explain}"
 
-for category, items in [("javascript", JS), ("python", PY), ("web", WEB)]:
+def ask_zh_create(lang, zh):
+    if lang in ("css", "html"):
+        return f"用 {lang.upper()} 實現：{zh}"
+    if lang == "sql":
+        return f"用 SQL 查詢：{zh}"
+    return f"用 {lang} 寫一個函式：{zh}"
+
+for category, items in [
+    ("javascript", JS),
+    ("typescript", TS),
+    ("python", PY),
+    ("sql", SQL),
+    ("web", WEB),
+]:
     for zh, en, lang, code, ezh, een in items:
-        add(f"用 {lang} 寫一個函式：{zh}", code_response(lang, code, ezh, "可以這樣寫："), category)
+        add(ask_zh_create(lang, zh), code_response(lang, code, ezh, "可以這樣寫："), category)
         add(f"請給我{zh}的 {lang} 範例", code_response(lang, code, ezh, "範例如下："), category)
         add(f"Write {lang} code to {en}.", code_response(lang, code, een, "Here is an example:"), category)
         add(f"How do I {en} in {lang}?", code_response(lang, code, een, "You can do it like this:"), category)
@@ -436,9 +675,16 @@ for zh, en, lang, code, explain in GIT:
     add(f"How do I {en}?", code_response(lang, code, explain, "Use these commands:"), "git-terminal")
     add(f"終端機：{zh}", f"```{lang}\n{code}\n```", "git-terminal")
 
+for lang, issue, buggy, fixed, explain in BUGFIX:
+    resp = f"原因：{explain}\n\n修正後：\n```{lang}\n{fixed}\n```"
+    add(f"這段 {lang} 程式碼有什麼問題（{issue}）？幫我修好：\n```{lang}\n{buggy}\n```", resp, "bugfix")
+    add(f"幫我找出並修復這段 {lang} 程式碼的 bug：\n```{lang}\n{buggy}\n```", resp, "bugfix")
+    add(f"Fix this {lang} bug:\n```{lang}\n{buggy}\n```",
+        f"Fix:\n```{lang}\n{fixed}\n```\n\n{explain}", "bugfix")
+
 # 參數化小任務：變數名/數值變化，程式碼由模板保證正確
 names = ["calc", "compute", "solve", "run", "process"]
-for i, name in enumerate(names):
+for name in names:
     for a, b in [(3, 4), (5, 7), (10, 20), (6, 9)]:
         add(f"用 JavaScript 寫函式 {name}，回傳兩個數字相乘，並示範 {a} 乘 {b}",
             f"```javascript\nfunction {name}(a, b) {{\n  return a * b;\n}}\nconsole.log({name}({a}, {b})); // {a*b}\n```", "javascript")
@@ -466,10 +712,10 @@ for person in ["小明", "Ann", "Bob", "小華"]:
         f"```javascript\nfunction greet(name) {{\n  return `你好，${{name}}！`;\n}}\nconsole.log(greet('{person}'));\n```", "javascript")
 
 random.shuffle(rows)
-with open("dataset.jsonl", "w", encoding="utf-8") as f:
+with open(args.out, "w", encoding="utf-8") as f:
     for r in rows:
         f.write(json.dumps(r, ensure_ascii=False) + "\n")
 counts = collections.Counter(r["category"] for r in rows)
-print("total", len(rows))
+print(f"total {len(rows)} (deduped {deduped}) -> {args.out}")
 for k, v in sorted(counts.items()):
-    print(k, v)
+    print(f"  {k}: {v}")

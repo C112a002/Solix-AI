@@ -144,6 +144,35 @@ const SUGGESTIONS = [
   { icon: "sparkles", title: "出點子", sub: "週末活動建議", prompt: "給我三個適合週末下午、不用花太多錢的活動點子。" },
 ];
 
+const PROMPT_PRESETS = [
+  { id: "default", label: "預設", prompt: "" },
+  {
+    id: "coder",
+    label: "程式專家",
+    prompt: "你是一位資深軟體工程師。請用繁體中文簡潔回答，優先給出正確可執行的程式碼（放在 markdown code block），必要時補充邊界條件、複雜度與潛在風險。",
+  },
+  {
+    id: "tutor",
+    label: "教學老師",
+    prompt: "你是一位耐心的老師。請用繁體中文與生活中的簡單比喻，循序漸進解釋概念，最後附一個小例子或練習問題幫助理解。",
+  },
+  {
+    id: "translator",
+    label: "中英翻譯",
+    prompt: "你是專業的中英雙語翻譯。請保留原意與語氣，把繁體中文翻成自然英文，或把英文翻成流暢繁體中文；只輸出翻譯結果與必要的詞義補充。",
+  },
+  {
+    id: "summarizer",
+    label: "重點摘要",
+    prompt: "請把使用者提供的內容整理成繁體中文重點條列：先用一句話講核心結論，再列出 3～5 個關鍵重點，避免贅字與自行腦補。",
+  },
+  {
+    id: "reviewer",
+    label: "文字潤稿",
+    prompt: "你是細心的編輯。請協助修正錯字、語病與標點，讓內容更清晰通順，並簡短條列主要修改處。",
+  },
+];
+
 const ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -183,7 +212,9 @@ const els = {};
   "sidebar", "sidebarBackdrop", "openSidebarBtn", "closeSidebarBtn", "newChatBtn",
   "newChatBtn2", "searchInput", "convList", "backendDot", "backendText", "netText",
   "installBtn", "openSettingsBtn", "chatTitle", "modelStatusText", "themeBtn",
-  "exportBtn", "chatScroll", "welcome", "suggestions", "messages", "loadBanner",
+  "exportBtn", "exportMenu", "exportMdBtn", "exportJsonBtn", "copyConvBtn",
+  "dropOverlay", "promptPresets",
+  "chatScroll", "welcome", "suggestions", "messages", "loadBanner",
   "loadBannerTitle", "loadBannerSub", "loadBannerBtn", "loadProgressBar", "composer",
   "attachmentChips", "chatInput", "plusBtn", "plusMenu", "attachBtn", "systemPromptBtn",
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
@@ -304,12 +335,60 @@ function escapeHtml(s) {
 }
 
 function inlineMd(s) {
-  return s
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+  // 先抽出行內程式碼，避免其中的 * / ~ / []() 被當成 Markdown 格式解析
+  const codes = [];
+  const masked = s.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codes.push(code) - 1;
+    return `\u0000C${idx}\u0000`;
+  });
+  return masked
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/~~([^~]+)~~/g, "<del>$1</del>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/\u0000C(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
+}
+
+function splitTableRow(line) {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const cells = [];
+  let cur = "";
+  for (let k = 0; k < trimmed.length; k++) {
+    if (trimmed[k] === "\\" && trimmed[k + 1] === "|") {
+      cur += "|";
+      k++;
+    } else if (trimmed[k] === "|") {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += trimmed[k];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function parseTableAlign(line) {
+  if (!line || !line.includes("|") && !/^\s*:?-{3,}:?\s*$/.test(line)) return null;
+  const cells = splitTableRow(line);
+  if (!cells.length) return null;
+  const aligns = [];
+  for (const c of cells) {
+    if (!/^:?-{3,}:?$/.test(c)) return null;
+    if (c.startsWith(":") && c.endsWith(":")) aligns.push("center");
+    else if (c.endsWith(":")) aligns.push("right");
+    else aligns.push("left");
+  }
+  return aligns;
+}
+
+function isTableStart(lines, i) {
+  return (
+    i + 1 < lines.length &&
+    lines[i].includes("|") &&
+    parseTableAlign(lines[i + 1]) !== null
+  );
 }
 
 function renderMarkdown(text) {
@@ -322,7 +401,7 @@ function renderMarkdown(text) {
   };
   while (i < lines.length) {
     const line = lines[i];
-    const fence = line.match(/^```(\w*)\s*$/);
+    const fence = line.match(/^```([\w+-]*)\s*$/);
     if (fence) {
       closeList();
       const lang = fence[1] || "code";
@@ -337,6 +416,38 @@ function renderMarkdown(text) {
       );
       continue;
     }
+    if (isTableStart(lines, i)) {
+      closeList();
+      const headers = splitTableRow(lines[i]);
+      const aligns = parseTableAlign(lines[i + 1]);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+        bodyRows.push(splitTableRow(lines[i++]));
+      }
+      const alignAttr = (idx) => {
+        const a = aligns[idx] || "left";
+        return a === "left" ? "" : ` style="text-align:${a}"`;
+      };
+      const thead = headers
+        .map((cell, idx) => `<th${alignAttr(idx)}>${inlineMd(cell)}</th>`)
+        .join("");
+      const tbody = bodyRows
+        .map((row) =>
+          "<tr>" +
+          headers
+            .map((_, idx) => `<td${alignAttr(idx)}>${inlineMd(row[idx] ?? "")}</td>`)
+            .join("") +
+          "</tr>"
+        )
+        .join("");
+      out.push(
+        `<div class="md-table-wrap"><table><thead><tr>${thead}</tr></thead>` +
+        (tbody ? `<tbody>${tbody}</tbody>` : "") +
+        `</table></div>`
+      );
+      continue;
+    }
     const heading = line.match(/^(#{1,4})\s+(.*)$/);
     if (heading) {
       closeList();
@@ -346,6 +457,14 @@ function renderMarkdown(text) {
       continue;
     }
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { closeList(); out.push("<hr>"); i++; continue; }
+    const task = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+    if (task) {
+      if (listType !== "ul") { closeList(); out.push("<ul>"); listType = "ul"; }
+      const checked = task[1].toLowerCase() === "x" ? " checked" : "";
+      out.push(`<li class="md-task"><input type="checkbox"${checked} disabled><span>${inlineMd(task[2])}</span></li>`);
+      i++;
+      continue;
+    }
     const ul = line.match(/^\s*[-*]\s+(.*)$/);
     const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (ul || ol) {
@@ -357,8 +476,11 @@ function renderMarkdown(text) {
     }
     closeList();
     if (/^\s*&gt;\s?/.test(line)) {
-      out.push(`<blockquote>${inlineMd(line.replace(/^\s*&gt;\s?/, ""))}</blockquote>`);
-      i++;
+      const quoteBuf = [];
+      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) {
+        quoteBuf.push(lines[i++].replace(/^\s*&gt;\s?/, ""));
+      }
+      out.push(`<blockquote>${quoteBuf.map(inlineMd).join("<br>")}</blockquote>`);
       continue;
     }
     if (line.trim() === "") { i++; continue; }
@@ -367,7 +489,8 @@ function renderMarkdown(text) {
     while (
       i < lines.length && lines[i].trim() !== "" &&
       !/^```/.test(lines[i]) && !/^(#{1,4})\s/.test(lines[i]) &&
-      !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+[.)]\s+/.test(lines[i])
+      !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+[.)]\s+/.test(lines[i]) &&
+      !/^\s*&gt;\s?/.test(lines[i]) && !isTableStart(lines, i)
     ) buf.push(lines[i++]);
     out.push(`<p>${buf.map(inlineMd).join("<br>")}</p>`);
   }
@@ -375,12 +498,64 @@ function renderMarkdown(text) {
   return out.join("");
 }
 
-// Qwen3 等思考模型可能輸出 <think>…</think>，介面上只顯示正式回答
+// Qwen3 等思考模型可能輸出 <think>…</think>：將思考過程抽離成可摺疊區塊，正式回答保持乾淨
+function splitThink(text) {
+  const parts = [];
+  let inProgress = false;
+  const visible = String(text || "").replace(
+    /<think>([\s\S]*?)<\/think>/g,
+    (_, inner) => {
+      const cleaned = inner.trim();
+      if (cleaned) parts.push(cleaned);
+      return "";
+    }
+  );
+  const openIdx = visible.indexOf("<think>");
+  if (openIdx !== -1) {
+    const partial = visible.slice(openIdx + 7).trim();
+    if (partial) parts.push(partial);
+    inProgress = true;
+    return {
+      thinking: parts.join("\n\n"),
+      answer: visible.slice(0, openIdx),
+      inProgress,
+    };
+  }
+  return {
+    thinking: parts.join("\n\n"),
+    answer: visible,
+    inProgress: false,
+  };
+}
+
+function renderThinkBlock(thinking, { inProgress = false, open = false } = {}) {
+  if (!thinking) return "";
+  const label = inProgress ? "思考中…" : "思考過程";
+  const cls = inProgress ? "think-block thinking" : "think-block";
+  const openAttr = open ? " open" : "";
+  return (
+    `<details class="${cls}"${openAttr}>` +
+    `<summary>${label}</summary>` +
+    `<div class="think-body">${escapeHtml(thinking)}</div>` +
+    `</details>`
+  );
+}
+
+function renderAssistantContent(rawText, { thinking = "" } = {}) {
+  const split = splitThink(rawText);
+  const thinkText = thinking || split.thinking;
+  const html =
+    (thinkText
+      ? renderThinkBlock(thinkText, {
+          inProgress: split.inProgress,
+          open: split.inProgress,
+        })
+      : "") + (split.answer.trim() ? renderMarkdown(split.answer) : "");
+  return html;
+}
+
 function stripThink(text) {
-  let out = text.replace(/<think>[\s\S]*?<\/think>/g, "");
-  const open = out.indexOf("<think>");
-  if (open !== -1) out = out.slice(0, open);
-  return out;
+  return splitThink(text).answer;
 }
 
 function stripMarkdown(text) {
@@ -629,7 +804,7 @@ function buildMessageEl(conv, msg, index) {
   row.innerHTML = `<div class="msg-avatar"><img src="./icon.svg" alt="" width="30" height="30"></div>`;
   const content = document.createElement("div");
   content.className = "msg-content md";
-  content.innerHTML = renderMarkdown(msg.content);
+  content.innerHTML = renderAssistantContent(msg.content, { thinking: msg.thinking || "" });
   row.appendChild(content);
   wrap.appendChild(row);
 
@@ -702,7 +877,6 @@ function modelStatus() {
       text: `${model.name} · ${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} 已就緒`,
     };
   }
-  if (state.loadedId) return { dot: "dot-wait", text: `${model.name}（尚未載入）` };
   return { dot: "dot-wait", text: `${model.name}（尚未載入）` };
 }
 
@@ -1167,7 +1341,7 @@ async function apiGenerate(conv, model) {
     state.streamText += text;
     if (state.streamEl) {
       state.streamEl.innerHTML =
-        renderMarkdown(stripThink(state.streamText)) ||
+        renderAssistantContent(state.streamText) ||
         '<span class="typing-dot"></span>';
       scrollToBottom();
     }
@@ -1421,7 +1595,8 @@ function onWorkerMessage(event) {
   } else if (msg.type === "token") {
     state.streamText += msg.text;
     if (state.streamEl) {
-      state.streamEl.innerHTML = renderMarkdown(stripThink(state.streamText)) ||
+      state.streamEl.innerHTML =
+        renderAssistantContent(state.streamText) ||
         '<span class="typing-dot"></span>';
       scrollToBottom(false);
     }
@@ -1514,7 +1689,9 @@ function startGeneration(conv) {
 function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error, errorMessage }) {
   state.generating = false;
   const conv = state.conversations.find((c) => c.id === state.streamConvId) || activeConv();
-  const finalText = stripThink(text || state.streamText || "").trim();
+  const rawText = String(text || state.streamText || "");
+  const split = splitThink(rawText);
+  const finalText = split.answer.trim();
   const displayText =
     errorMessage ||
     finalText ||
@@ -1528,7 +1705,9 @@ function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error,
   }
 
   if (conv) {
-    conv.messages.push({ role: "assistant", content: displayText, ts: Date.now(), stats });
+    const entry = { role: "assistant", content: displayText, ts: Date.now(), stats };
+    if (split.thinking) entry.thinking = split.thinking;
+    conv.messages.push(entry);
     conv.updatedAt = Date.now();
     saveConversations();
   }
@@ -1683,6 +1862,7 @@ async function handleAttachFile(file) {
 function closePopovers() {
   els.plusMenu.hidden = true;
   els.modelMenu.hidden = true;
+  els.exportMenu.hidden = true;
 }
 
 function openPopover(popover) {
@@ -1739,14 +1919,82 @@ function downloadFile(name, content, type = "text/plain;charset=utf-8") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function exportConversation(conv) {
-  if (!conv?.messages.length) { toast("這個對話還沒有內容"); return; }
+function formatSafeFilename(name) {
+  return (name || "conversation")
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40) || "conversation";
+}
+
+function conversationToMarkdown(conv) {
   const lines = [`# ${conv.title}`, ""];
   for (const msg of conv.messages) {
     lines.push(msg.role === "user" ? "## 你" : "## Solix AI", "", msg.display || msg.content, "");
   }
-  downloadFile(`solix-${conv.title.slice(0, 30)}.md`, lines.join("\n"), "text/markdown;charset=utf-8");
-  toast("對話已匯出");
+  return lines.join("\n");
+}
+
+function exportConversation(conv) {
+  if (!conv?.messages.length) { toast("這個對話還沒有內容"); return; }
+  downloadFile(
+    `solix-${formatSafeFilename(conv.title)}.md`,
+    conversationToMarkdown(conv),
+    "text/markdown;charset=utf-8"
+  );
+  toast("對話已匯出為 Markdown");
+}
+
+function exportConversationJson(conv) {
+  if (!conv?.messages.length) { toast("這個對話還沒有內容"); return; }
+  downloadFile(
+    `solix-${formatSafeFilename(conv.title)}.json`,
+    JSON.stringify(conv, null, 2),
+    "application/json;charset=utf-8"
+  );
+  toast("對話已匯出為 JSON");
+}
+
+async function copyConversation(conv) {
+  if (!conv?.messages.length) { toast("這個對話還沒有內容"); return; }
+  await copyText(conversationToMarkdown(conv), null);
+}
+
+function setupDragAndDrop() {
+  const main = document.querySelector(".main");
+  if (!main || !els.dropOverlay) return;
+  let dragDepth = 0;
+  const hasFiles = (e) =>
+    Boolean(e.dataTransfer?.types && [...e.dataTransfer.types].includes("Files"));
+
+  main.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    els.dropOverlay.hidden = false;
+  });
+  main.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  main.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) els.dropOverlay.hidden = true;
+  });
+  main.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    els.dropOverlay.hidden = true;
+    const files = [...(e.dataTransfer?.files || [])];
+    if (!files.length) return;
+    for (const file of files.slice(0, 5)) {
+      await handleAttachFile(file);
+    }
+    if (files.length > 5) toast("一次最多附加 5 個檔案");
+  });
 }
 
 /* ---------- 語音輸入 ---------- */
@@ -1821,7 +2069,23 @@ function bindEvents() {
   els.newChatBtn.addEventListener("click", () => newConversation());
   els.newChatBtn2.addEventListener("click", () => newConversation());
   els.searchInput.addEventListener("input", renderSidebar);
-  els.exportBtn.addEventListener("click", () => exportConversation(activeConv()));
+  els.exportBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openPopover(els.exportMenu);
+  });
+  els.exportMenu.addEventListener("click", (e) => e.stopPropagation());
+  els.exportMdBtn.addEventListener("click", () => {
+    closePopovers();
+    exportConversation(activeConv());
+  });
+  els.exportJsonBtn.addEventListener("click", () => {
+    closePopovers();
+    exportConversationJson(activeConv());
+  });
+  els.copyConvBtn.addEventListener("click", () => {
+    closePopovers();
+    copyConversation(activeConv());
+  });
 
   els.themeBtn.addEventListener("click", () => {
     const current = document.documentElement.dataset.theme;
@@ -1847,9 +2111,13 @@ function bindEvents() {
     closePopovers();
     els.fileInput.click();
   });
-  els.fileInput.addEventListener("change", () => {
-    handleAttachFile(els.fileInput.files[0]);
+  els.fileInput.addEventListener("change", async () => {
+    const files = [...(els.fileInput.files || [])];
     els.fileInput.value = "";
+    for (const file of files.slice(0, 5)) {
+      await handleAttachFile(file);
+    }
+    if (files.length > 5) toast("一次最多附加 5 個檔案");
   });
   els.systemPromptBtn.addEventListener("click", () => {
     closePopovers();
@@ -1946,6 +2214,7 @@ function bindEvents() {
   });
   els.systemPromptInput.addEventListener("input", () => {
     localStorage.setItem("solix-system-prompt", els.systemPromptInput.value);
+    syncPromptPresetActive();
   });
 
   els.exportAllBtn.addEventListener("click", () => {
@@ -1964,8 +2233,13 @@ function bindEvents() {
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      if (!Array.isArray(parsed)) throw new Error("格式不符");
-      const valid = parsed.filter(
+      const items = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object"
+          ? [parsed]
+          : null;
+      if (!items) throw new Error("格式不符");
+      const valid = items.filter(
         (c) => c && Array.isArray(c.messages) && typeof c.title === "string"
       );
       if (!valid.length) throw new Error("沒有可匯入的對話");
@@ -1974,6 +2248,7 @@ function bindEvents() {
         if (!conv.id || existingIds.has(conv.id)) {
           conv.id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
         }
+        existingIds.add(conv.id);
         conv.createdAt = conv.createdAt || Date.now();
         conv.updatedAt = conv.updatedAt || Date.now();
         state.conversations.push(conv);
@@ -2008,7 +2283,7 @@ function bindEvents() {
       els.searchInput.focus();
     } else if (e.key === "Escape") {
       if (!els.settingsModal.hidden) closeSettings();
-      else if (!els.plusMenu.hidden || !els.modelMenu.hidden) closePopovers();
+      else if (!els.plusMenu.hidden || !els.modelMenu.hidden || !els.exportMenu.hidden) closePopovers();
       else closeSidebarMobile();
     }
   });
@@ -2060,6 +2335,35 @@ function renderSuggestions() {
   }
 }
 
+function syncPromptPresetActive() {
+  if (!els.promptPresets) return;
+  const current = els.systemPromptInput.value.trim();
+  els.promptPresets.querySelectorAll(".preset-chip").forEach((chip) => {
+    chip.classList.toggle("active", chip.dataset.prompt === current);
+  });
+}
+
+function renderPromptPresets() {
+  if (!els.promptPresets) return;
+  els.promptPresets.innerHTML = "";
+  for (const preset of PROMPT_PRESETS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "preset-chip";
+    btn.textContent = preset.label;
+    btn.dataset.prompt = preset.prompt;
+    btn.title = preset.prompt || "使用目前模型的預設系統提示";
+    btn.addEventListener("click", () => {
+      els.systemPromptInput.value = preset.prompt;
+      localStorage.setItem("solix-system-prompt", preset.prompt);
+      syncPromptPresetActive();
+      toast(preset.prompt ? `已套用「${preset.label}」提示範本` : "已恢復模型預設系統提示");
+    });
+    els.promptPresets.appendChild(btn);
+  }
+  syncPromptPresetActive();
+}
+
 function restoreSettings() {
   applyTheme(localStorage.getItem("solix-theme") || "system");
   const temp = localStorage.getItem("solix-temp");
@@ -2074,10 +2378,12 @@ function restoreSettings() {
   const idle = localStorage.getItem("solix-idle-unload");
   if (idle !== null) els.idleUnloadInput.checked = idle === "1";
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
+  syncPromptPresetActive();
 }
 
 bindEvents();
 restoreSettings();
+renderPromptPresets();
 loadApiSettings();
 loadConversations();
 if (!state.activeId) {
@@ -2094,5 +2400,6 @@ renderSuggestions();
 renderSidebar();
 renderMessages();
 autoResizeInput();
+setupDragAndDrop();
 setupVoiceInput();
 detectDevice();

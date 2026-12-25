@@ -82,10 +82,34 @@
         </div>
         <div class="topbar-actions">
           <button id="themeBtn" class="icon-btn" type="button" aria-label="切換深色／淺色"></button>
-          <button id="exportBtn" class="icon-btn" type="button" aria-label="匯出此對話"></button>
+          <div class="popover-anchor">
+            <button id="exportBtn" class="icon-btn" type="button" aria-label="匯出此對話" aria-haspopup="menu"></button>
+            <div id="exportMenu" class="popover top-popover" role="menu" hidden>
+              <button type="button" class="menu-item" id="exportMdBtn" role="menuitem">
+                <span class="btn-icon" data-icon="doc"></span>
+                <span>匯出 Markdown<small>下載 .md 文件，方便閱讀與筆記</small></span>
+              </button>
+              <button type="button" class="menu-item" id="exportJsonBtn" role="menuitem">
+                <span class="btn-icon" data-icon="code"></span>
+                <span>匯出 JSON<small>保留完整結構，可再匯回 Solix AI</small></span>
+              </button>
+              <button type="button" class="menu-item" id="copyConvBtn" role="menuitem">
+                <span class="btn-icon" data-icon="copy"></span>
+                <span>複製完整對話<small>以 Markdown 格式複製到剪貼簿</small></span>
+              </button>
+            </div>
+          </div>
           <button id="newChatBtn2" class="icon-btn" type="button" aria-label="新對話"></button>
         </div>
       </header>
+
+      <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true">
+        <div class="drop-overlay-card">
+          <span class="btn-icon" data-icon="file"></span>
+          <strong>放開以附加檔案</strong>
+          <small>支援 .txt / .md / .json / .csv / 程式碼檔（只在本機讀取）</small>
+        </div>
+      </div>
 
       <div id="chatScroll" class="chat-scroll">
         <div id="chatInner" class="chat-inner">
@@ -125,7 +149,7 @@
                 <div id="plusMenu" class="popover menu-popover" role="menu" hidden>
                   <button type="button" class="menu-item" id="attachBtn">
                     <span class="btn-icon" data-icon="file"></span>
-                    <span>附加文字檔<small>.txt / .md / .json / .csv，內容只在本機讀取</small></span>
+                    <span>附加文字檔<small>可拖放或選取文字／程式碼檔，只在本機讀取</small></span>
                   </button>
                   <button type="button" class="menu-item" id="systemPromptBtn">
                     <span class="btn-icon" data-icon="sparkles"></span>
@@ -269,10 +293,11 @@
 
         <section>
           <h3>自訂系統提示</h3>
+          <div id="promptPresets" class="prompt-presets" role="group" aria-label="系統提示範本"></div>
           <label class="field">
             <textarea id="systemPromptInput" rows="3" maxlength="2000"
               placeholder="留空使用模型預設。例如：你是一位耐心的老師，用簡單的例子解釋事情。"></textarea>
-            <small>會套用到之後的每一次回覆。</small>
+            <small>點選上方範本可快速套用，會套用到之後的每一次回覆。</small>
           </label>
         </section>
 
@@ -295,7 +320,7 @@
             <button id="importBtn" class="ghost-btn" type="button">匯入對話（JSON）</button>
             <button id="clearAllBtn" class="ghost-btn danger" type="button">刪除全部對話</button>
           </div>
-          <p class="hint">對話只存在這台裝置的瀏覽器（localStorage），不會上傳到任何伺服器。</p>
+          <p class="hint">對話只存在這台裝置的瀏覽器（localStorage），不會上傳到任何伺服器。支援匯入單筆或全部對話 JSON。</p>
         </section>
 
         <section>
@@ -312,7 +337,7 @@
     </div>
   </div>
 
-  <input id="fileInput" type="file" accept=".txt,.md,.markdown,.json,.csv,.log,text/plain,text/markdown,application/json,text/csv" hidden>
+  <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.json,.csv,.log,.js,.mjs,.ts,.tsx,.jsx,.py,.html,.css,.sql,.yml,.yaml,text/plain,text/markdown,application/json,text/csv" hidden>
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
