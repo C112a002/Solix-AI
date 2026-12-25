@@ -18,34 +18,45 @@ jobs:
 
       - name: Download fp16 model from release and shard it
         run: |
-          pip install onnx numpy
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check onnx numpy
           cd models/solov-v1/onnx
-          curl -L -o model_fp16.onnx \
+          curl --fail --location --retry 3 --retry-delay 2 --silent --show-error \
+            -o model_fp16.onnx \
             https://github.com/C112a002/Solix-AI/releases/download/solov-fp16/model_fp16.onnx
+          test -s model_fp16.onnx
+
+          parts=()
           for i in 00 01 02 03 04 05 06 07 08 09 10 11 12; do
-            curl -L -o "model_fp16.onnx_data.part$i" \
-              "https://github.com/C112a002/Solix-AI/releases/download/solov-fp16/model_fp16.onnx_data.part$i"
+            part="model_fp16.onnx_data.part$i"
+            curl --fail --location --retry 3 --retry-delay 2 --silent --show-error \
+              -o "$part" \
+              "https://github.com/C112a002/Solix-AI/releases/download/solov-fp16/$part"
+            test -s "$part"
+            parts+=("$part")
           done
-          cat model_fp16.onnx_data.part* > model_fp16.onnx_data
-          rm -f model_fp16.onnx_data.part*
-          ls -lh model_fp16*
+          cat "${parts[@]}" > model_fp16.onnx_data
+          test -s model_fp16.onnx_data
+          rm -f "${parts[@]}"
           cd ../../..
-          python solov-v1/repack_shards.py models/solov-v1/onnx model_fp16.onnx
-          ls -lh models/solov-v1/onnx
-          python - <<'PY'
-          import glob, json
-          shards = len(glob.glob("models/solov-v1/onnx/model_fp16.onnx_data*"))
-          p = "models/solov-v1/config.json"
-          cfg = json.load(open(p))
-          cfg["transformers.js_config"]["use_external_data_format"]["model_fp16.onnx"] = shards
-          json.dump(cfg, open(p, "w"), indent=2, ensure_ascii=False)
-          print("fp16 shards:", shards)
-          PY
+
+          python solov-v1/repack_shards.py \
+            models/solov-v1/onnx model_fp16.onnx \
+            --config models/solov-v1/config.json
+          ls -lh models/solov-v1/onnx/model_fp16*
+          git diff --check
 
       - name: Commit fp16 model
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add models/solov-v1/onnx/model_fp16.onnx models/solov-v1/onnx/model_fp16.onnx_data* models/solov-v1/config.json
+          git add models/solov-v1/onnx/model_fp16.onnx \
+            models/solov-v1/onnx/model_fp16.onnx_data* \
+            models/solov-v1/config.json
+          if git diff --cached --quiet; then
+            echo "No fp16 model changes to commit."
+            exit 0
+          fi
           git commit -m "feat: Solov v1 fp16 WebGPU 模型（iOS WASM q8 初始化卡死）"
           git push
