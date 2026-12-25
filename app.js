@@ -1600,7 +1600,9 @@ function regenerate() {
   if (state.generating || state.loading) return;
   const conv = activeConv();
   if (!conv?.messages.length) return;
-  if (!state.loadedId || state.loadedId !== state.selectedId) {
+  const apiReady =
+    state.selectedId === "api" && Boolean(state.api?.baseUrl && state.api?.model);
+  if (!apiReady && (!state.loadedId || state.loadedId !== state.selectedId)) {
     toast("請先載入目前選擇的模型");
     openPopover(els.modelMenu);
     return;
