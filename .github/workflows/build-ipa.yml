@@ -1,11 +1,8 @@
 name: Build unsigned IPA (sideload)
 
+# 只在使用者說「打包」時手動觸發，不要每次更新自動重打包
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "ios/**"
-      - ".github/workflows/build-ipa.yml"
 
 permissions:
   contents: write
