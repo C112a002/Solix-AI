@@ -18,12 +18,12 @@ jobs:
         run: |
           pip install "onnx==1.17.0"
           mkdir -p /tmp/q4 models/solov-v1/onnx
-          base="https://github.com/${{ github.repository }}/releases/download/solov-q4"
+          base="https://github.com/${{ github.repository }}/releases/download/solov-q4b"
           curl -fL "$base/model_q4.onnx" -o models/solov-v1/onnx/model_q4.onnx
-          for i in 00 01 02 03 04 05 06 07 08; do
+          for i in 00 01 02 03 04 05; do
             curl -fL "$base/model_q4.onnx.data.part$i" -o "/tmp/q4/part$i"
           done
-          cat /tmp/q4/part00 /tmp/q4/part01 /tmp/q4/part02 /tmp/q4/part03 /tmp/q4/part04 /tmp/q4/part05 /tmp/q4/part06 /tmp/q4/part07 /tmp/q4/part08 > models/solov-v1/onnx/model_q4.onnx.data
+          cat /tmp/q4/part00 /tmp/q4/part01 /tmp/q4/part02 /tmp/q4/part03 /tmp/q4/part04 /tmp/q4/part05 > models/solov-v1/onnx/model_q4.onnx.data
           python solov-v1/repack_shards.py models/solov-v1/onnx model_q4.onnx
           ls -la models/solov-v1/onnx/
       - name: Commit q4 model
