@@ -126,12 +126,16 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
         dtype: attempt.dtype,
         progress_callback: makeProgressCallback(expectedBytes || 0),
         // 手機 WASM 初始化記憶體吃緊：關閉圖優化與記憶體池，降低 session 建立峰值
-        session_options: {
-          graphOptimizationLevel: "disabled",
-          enableCpuMemArena: false,
-          enableMemPattern: false,
-          executionMode: "sequential",
-        },
+        ...(attempt.device === "wasm"
+          ? {
+              session_options: {
+                graphOptimizationLevel: "disabled",
+                enableCpuMemArena: false,
+                enableMemPattern: false,
+                executionMode: "sequential",
+              },
+            }
+          : {}),
       });
       // 本地模型有時 pipeline 沒帶 tokenizer，生成時 TextStreamer 會因
       // tokenizer 為 null 報 all_special_ids 錯誤；缺了就自己補載

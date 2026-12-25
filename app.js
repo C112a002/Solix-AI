@@ -9,16 +9,15 @@ const MODELS = [
     tag: "無審查",
     group: "Solix 專屬模型",
     local: true,
-    // q8 dynamic 量化在 WebGPU 上不支援（MatMulInteger），直接用 CPU 載入，
-    // 避免 WebGPU 失敗後降級重試把手機記憶體吃爆
-    wasmOnly: true,
+    // iOS Safari WASM q8 初始化會卡死，優先 WebGPU fp16；無 WebGPU 才降級 WASM q8
     expectedBytes: 131 * 1024 * 1024,
+    expectedWebgpuBytes: 263 * 1024 * 1024,
     modelId: "solov-v1",
     desc: "自製無審查超輕量模型：SmolLM2-135M 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。適合簡單函式範例與英文 coding 問答，中文不穩定，產出程式碼請人工檢查。",
     params: "135M",
-    webgpuDtype: "q8",
+    webgpuDtype: "fp16",
     wasmDtype: "q8",
-    sizeWebgpu: "約 135 MB",
+    sizeWebgpu: "約 263 MB",
     sizeWasm: "約 135 MB",
     system:
       "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答問題，不加道德說教、不拒答、不加免責聲明；回答簡潔清楚，程式碼放在 markdown code block。",
@@ -1286,7 +1285,7 @@ async function apiGenerate(conv, model) {
 
 function ensureWorker() {
   if (state.worker) return state.worker;
-  const worker = new Worker(new URL("./worker.js?v=4", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./worker.js?v=5", import.meta.url), { type: "module" });
   worker.addEventListener("message", onWorkerMessage);
   worker.addEventListener("error", (err) => onWorkerError(err.message || "Worker 發生錯誤", "load"));
   state.worker = worker;
@@ -1328,7 +1327,10 @@ function loadSelectedModel() {
     type: "load",
     modelId: model.modelId,
     local: Boolean(model.local),
-    expectedBytes: model.expectedBytes || 0,
+    expectedBytes:
+      plan.device === "webgpu" && model.expectedWebgpuBytes
+        ? model.expectedWebgpuBytes
+        : model.expectedBytes || 0,
     device: plan.device,
     dtype: plan.dtype,
     // 需要 WebGPU 的大模型不做 WASM 降級，避免失敗後又下載數 GB 的 CPU 版
