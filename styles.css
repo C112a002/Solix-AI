@@ -652,3 +652,6 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.danger-check span { color: #dc2626; font-weight: 600; }
+.danger-check input { accent-color: #dc2626; }

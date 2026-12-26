@@ -220,7 +220,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput",
   "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -229,6 +229,7 @@ const els = {};
 ].forEach((id) => (els[id] = $(id)));
 
 const state = {
+  removeDeviceLimit: localStorage.getItem("solix-remove-device-limit") === "1",
   isComputer: false,
   isIOS: false,
   webgpu: false,
@@ -290,7 +291,7 @@ const modelById = (id) =>
 // 電腦限定模型：手機/平板不能選取或載入；部分大模型另外需要 WebGPU
 function modelLockReason(model) {
   if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
-  if (model.computerOnly && !state.isComputer) return "僅限電腦（筆電／桌機）使用";
+  if (model.computerOnly && !state.isComputer && !state.removeDeviceLimit) return "僅限電腦（筆電／桌機）使用";
   if (model.webgpuOnly && !state.webgpu) return "需要 WebGPU 的電腦瀏覽器";
   if (model.noWasmOnIOS && state.isIOS && !state.webgpu)
     return "需要 WebGPU 才能載入（iOS 的 CPU 版會卡住），請改用電腦或 exe 版";
@@ -502,28 +503,41 @@ function renderMarkdown(text) {
 function splitThink(text) {
   const parts = [];
   let inProgress = false;
-  const visible = String(text || "").replace(
+  // 先遮罩程式碼區塊與行內程式碼，避免範例裡的 <think> 被當成思考過程抽走
+  const codeSegments = [];
+  const masked = String(text || "")
+    .replace(/```[\s\S]*?(?:```|$)/g, (seg) => {
+      const idx = codeSegments.push(seg) - 1;
+      return `\u0000K${idx}\u0000`;
+    })
+    .replace(/`[^`\n]+`/g, (seg) => {
+      const idx = codeSegments.push(seg) - 1;
+      return `\u0000K${idx}\u0000`;
+    });
+  const restore = (str) =>
+    str.replace(/\u0000K(\d+)\u0000/g, (_, i) => codeSegments[Number(i)] ?? "");
+  const visible = masked.replace(
     /<think>([\s\S]*?)<\/think>/g,
     (_, inner) => {
-      const cleaned = inner.trim();
+      const cleaned = restore(inner).trim();
       if (cleaned) parts.push(cleaned);
       return "";
     }
   );
   const openIdx = visible.indexOf("<think>");
   if (openIdx !== -1) {
-    const partial = visible.slice(openIdx + 7).trim();
+    const partial = restore(visible.slice(openIdx + 7)).trim();
     if (partial) parts.push(partial);
     inProgress = true;
     return {
       thinking: parts.join("\n\n"),
-      answer: visible.slice(0, openIdx),
+      answer: restore(visible.slice(0, openIdx)),
       inProgress,
     };
   }
   return {
     thinking: parts.join("\n\n"),
-    answer: visible,
+    answer: restore(visible),
     inProgress: false,
   };
 }
@@ -2215,6 +2229,23 @@ function bindEvents() {
     localStorage.setItem("solix-idle-unload", els.idleUnloadInput.checked ? "1" : "0");
     scheduleIdleUnload();
   });
+  els.removeDeviceLimitInput.addEventListener("change", () => {
+    if (els.removeDeviceLimitInput.checked) {
+      const ok = window.confirm(
+        "警告：移除裝置限制後，手機將可載入筆電限定 AI（1.5B～4B，約 1～3 GB）。\n\n" +
+        "這些模型可能造成記憶體不足、瀏覽器或 App 閃退、裝置發熱與耗電大幅增加，載入也可能失敗。\n\n確定要移除裝置限制嗎？"
+      );
+      if (!ok) {
+        els.removeDeviceLimitInput.checked = false;
+        return;
+      }
+    }
+    state.removeDeviceLimit = els.removeDeviceLimitInput.checked;
+    localStorage.setItem("solix-remove-device-limit", state.removeDeviceLimit ? "1" : "0");
+    renderModelOptions();
+    updateModelUI();
+    toast(state.removeDeviceLimit ? "已移除裝置限制，筆電限定 AI 已解鎖" : "已恢復裝置限制");
+  });
   els.systemPromptInput.addEventListener("input", () => {
     localStorage.setItem("solix-system-prompt", els.systemPromptInput.value);
     syncPromptPresetActive();
@@ -2380,6 +2411,7 @@ function restoreSettings() {
   }
   const idle = localStorage.getItem("solix-idle-unload");
   if (idle !== null) els.idleUnloadInput.checked = idle === "1";
+  els.removeDeviceLimitInput.checked = state.removeDeviceLimit;
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
   syncPromptPresetActive();
 }
