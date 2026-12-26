@@ -665,3 +665,5 @@ a { color: var(--accent); }
 .google-user-meta strong, .google-user-meta small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .google-user-meta small { color: var(--muted); font-size: 0.75rem; }
 .google-signout { width: auto; }
+
+.gen-image { max-width: 100%; border-radius: 14px; display: block; }

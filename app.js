@@ -10,20 +10,34 @@ const MODELS = [
     group: "Solix 專屬模型",
     local: true,
     // iOS Safari WASM q8 初始化會卡死，優先 WebGPU q4（fp16 轉換型別不符）；無 WebGPU 才降級 WASM q8
-    expectedBytes: 131 * 1024 * 1024,
-    expectedWebgpuBytes: 117 * 1024 * 1024,
+    expectedBytes: 285 * 1024 * 1024,
+    expectedWebgpuBytes: 285 * 1024 * 1024,
     modelId: "solov-v1",
-    desc: "自製無審查超輕量模型：SmolLM2-135M 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。適合簡單函式範例與英文 coding 問答，中文不穩定，產出程式碼請人工檢查。",
-    params: "135M",
+    desc: "自製無審查超輕量模型：SmolLM2-360M 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。英文 coding 較穩，中文仍不穩定，產出程式碼請人工檢查。需 WebGPU。",
+    params: "360M",
+    webgpuOnly: true,
     webgpuDtype: "q4",
     wasmDtype: "q8",
     // iOS 的 WASM q8 初始化會卡死（實測 631 秒）：iOS 上只准走 WebGPU，
     // 偵測不到 WebGPU 就直接擋下，WebGPU 載入失敗也不自動降級回 WASM
     noWasmOnIOS: true,
-    sizeWebgpu: "約 123 MB",
-    sizeWasm: "約 135 MB",
+    sizeWebgpu: "約 304 MB",
+    sizeWasm: "約 304 MB",
     system:
       "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
+  },
+  {
+    id: "solovia-v1",
+    name: "Solovia AI v1 索洛維亞 AI",
+    tag: "無審查",
+    group: "Solix 專屬模型",
+    isImage: true,
+    modelId: "solovia-v1",
+    desc: "Solix 專屬生圖 AI：輸入描述即可生成圖片（512×512）。網站版經免費生圖服務生成，需聯網；英文描述效果較好。",
+    params: "生圖",
+    sizeWebgpu: "免下載",
+    sizeWasm: "免下載",
+    system: "",
   },
   {
     id: "smol135",
@@ -294,7 +308,7 @@ const modelById = (id) =>
 function modelLockReason(model) {
   if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
   if (model.computerOnly && !state.isComputer && !state.removeDeviceLimit) return "僅限電腦（筆電／桌機）使用";
-  if (model.webgpuOnly && !state.webgpu) return "需要 WebGPU 的電腦瀏覽器";
+  if (model.webgpuOnly && !state.webgpu) return "需要支援 WebGPU 的瀏覽器";
   if (model.noWasmOnIOS && state.isIOS && !state.webgpu)
     return "需要 WebGPU 才能載入（iOS 的 CPU 版會卡住），請改用電腦或 exe 版";
   return null;
@@ -303,6 +317,7 @@ const activeConv = () => state.conversations.find((c) => c.id === state.activeId
 
 function plannedBackend(model) {
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
+  if (model.isImage) return { device: "image", dtype: "image", size: "免下載", label: "生圖 · 需聯網" };
   if (model.wasmOnly) {
     return { device: "wasm", dtype: model.wasmDtype, size: model.sizeWasm, label: `WASM（CPU）· ${model.wasmDtype}` };
   }
@@ -345,6 +360,8 @@ function inlineMd(s) {
     return `\u0000C${idx}\u0000`;
   });
   return masked
+    .replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g,
+      '<img src="$2" alt="$1" class="gen-image" loading="lazy">')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -963,7 +980,20 @@ function renderModelOptions() {
     const plan = plannedBackend(model);
     const selected = model.id === state.selectedId;
     const loaded = model.id === state.loadedId;
-    const lockReason = modelLockReason(model);
+    if (model.isImage) {
+    state.loadedId = model.id;
+    state.loadedDevice = "image";
+    state.loadedDtype = "image";
+    updateModelUI();
+    toast("Solovia AI 已就緒，輸入描述即可生圖");
+    if (state.pendingSend) {
+      const pending = state.pendingSend;
+      state.pendingSend = null;
+      sendMessage(pending.text, pending.attachments);
+    }
+    return;
+  }
+  const lockReason = modelLockReason(model);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className =
@@ -1515,6 +1545,19 @@ function loadSelectedModel() {
     }
     return;
   }
+  if (model.isImage) {
+    state.loadedId = model.id;
+    state.loadedDevice = "image";
+    state.loadedDtype = "image";
+    updateModelUI();
+    toast("Solovia AI 已就緒，輸入描述即可生圖");
+    if (state.pendingSend) {
+      const pending = state.pendingSend;
+      state.pendingSend = null;
+      sendMessage(pending.text, pending.attachments);
+    }
+    return;
+  }
   const lockReason = modelLockReason(model);
   if (lockReason) {
     toast(lockReason);
@@ -1794,6 +1837,17 @@ async function startGeneration(conv) {
   updateModelUI();
   updateSendButton();
 
+  if (model?.isImage) {
+    const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
+    const seed = Math.floor(Math.random() * 1000000);
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true`;
+    state.streamEl.innerHTML = "Solovia 生成圖片中…（約 10–30 秒）";
+    const img = new Image();
+    img.onload = () => finishGeneration({ text: `![${prompt}](${url})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+    img.onerror = () => finishGeneration({ text: "", error: true, errorMessage: "生圖失敗，請檢查網路後再試一次。" });
+    img.src = url;
+    return;
+  }
   if (model?.isApi) {
     apiGenerate(conv, model);
     return;
