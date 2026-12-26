@@ -1628,6 +1628,21 @@ function onWorkerError(message, phase) {
   state.initTimer = null;
   const wasLoading = state.loading;
   state.loading = false;
+  if (state.generating && state.webContext && !state.webRetried && state.genConv) {
+    // WebGPU 緩衝區錯誤常與過長輸入有關：拿掉網路資料自動重試一次
+    state.webRetried = true;
+    state.webContext = "";
+    state.streamText = "";
+    if (state.streamEl) state.streamEl.innerHTML = "生成出錯，改用本機資料重試中…";
+    const model = modelById(state.loadedId);
+    ensureWorker().postMessage({
+      type: "generate",
+      messages: buildPromptMessages(state.genConv, model),
+      maxNewTokens: Number(els.maxTokensInput.value),
+      temperature: Number(els.tempInput.value),
+    });
+    return;
+  }
   if (state.generating) {
     finishGeneration({ text: state.streamText, error: true });
   }
@@ -1671,7 +1686,7 @@ async function fetchTavilyContext(query) {
     for (const r of data.results || []) {
       if (r.content) parts.push(`【${r.title || "來源"}】${r.content.slice(0, 400)}`);
     }
-    return parts.join("\n").slice(0, 2500);
+    return parts.join("\n").slice(0, 1400);
   } catch {
     return "";
   }
@@ -1749,6 +1764,8 @@ async function startGeneration(conv) {
   state.streamEl = wrap.querySelector(".msg-content");
   scrollToBottom();
   state.webContext = "";
+  state.webRetried = false;
+  state.genConv = conv;
   const lastUser = [...conv.messages].reverse().find((m) => m.role === "user");
   if (lastUser && navigator.onLine && els.webSearchInput.checked) {
     state.streamEl.innerHTML = "聯網查詢中…";
