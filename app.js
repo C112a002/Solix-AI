@@ -2037,7 +2037,9 @@ function setupVoiceInput() {
 
 /* ---------- 設定 ---------- */
 
+let settingsOpenedAt = 0;
 function openSettings(focusSystemPrompt = false) {
+  settingsOpenedAt = Date.now();
   els.settingsModal.hidden = false;
   if (focusSystemPrompt) {
     setTimeout(() => els.systemPromptInput.focus(), 50);
@@ -2198,7 +2200,8 @@ function bindEvents() {
   els.openSettingsBtn.addEventListener("click", () => openSettings());
   els.closeSettingsBtn.addEventListener("click", closeSettings);
   els.settingsModal.addEventListener("click", (e) => {
-    if (e.target === els.settingsModal) closeSettings();
+    // iOS 點按後延遲送達的 click 會落在剛開啟的 backdrop 上，開啟後短時間內忽略
+    if (e.target === els.settingsModal && Date.now() - settingsOpenedAt > 450) closeSettings();
   });
 
   els.tempInput.addEventListener("input", () => {
