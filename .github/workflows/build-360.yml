@@ -1,0 +1,30 @@
+name: Install Solov 360M model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download 360M model parts and install
+        run: |
+          mkdir -p /tmp/parts models/solov-v1
+          base="https://github.com/${{ github.repository }}/releases/download/solov-360"
+          for p in aa ab ac ad ae af ag ah ai aj ak al am an ao; do
+            curl -fL "$base/solov360.tar.part-$p" -o "/tmp/parts/part-$p"
+          done
+          cat /tmp/parts/part-* | tar -xf - -C models/solov-v1
+          rm -f models/solov-v1/onnx/model_quantized.onnx models/solov-v1/onnx/model_quantized.onnx_data* models/solov-v1/onnx/model_fp16.onnx models/solov-v1/onnx/model_fp16.onnx_data*
+          ls -la models/solov-v1/onnx/
+      - name: Commit 360M model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A models/solov-v1
+          git commit -m "feat: Solov 換 360M 基礎模型（取代 135M）" || echo "nothing to commit"
+          git push
