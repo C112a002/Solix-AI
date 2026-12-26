@@ -2129,7 +2129,9 @@ async function initGoogleSignIn() {
 
 /* ---------- 設定 ---------- */
 
+let settingsOpenedAt = 0;
 function openSettings(focusSystemPrompt = false) {
+  settingsOpenedAt = Date.now();
   closeSidebarMobile();
   els.settingsModal.hidden = false;
   if (focusSystemPrompt) {
@@ -2297,7 +2299,7 @@ function bindEvents() {
     settingsBackdropPressed = e.target === els.settingsModal;
   });
   els.settingsModal.addEventListener("click", (e) => {
-    if (e.target === els.settingsModal && settingsBackdropPressed) closeSettings();
+    if (e.target === els.settingsModal && settingsBackdropPressed && Date.now() - settingsOpenedAt > 1000) closeSettings();
     settingsBackdropPressed = false;
   });
 
