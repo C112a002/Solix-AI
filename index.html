@@ -62,6 +62,12 @@
         <button id="installBtn" class="side-link" type="button" hidden>
           <span class="btn-icon" data-icon="download"></span>安裝到主畫面
         </button>
+        <div id="googleSignIn" class="google-signin"></div>
+        <div id="googleUser" class="google-user" hidden>
+          <img id="googleAvatar" alt="" referrerpolicy="no-referrer">
+          <span class="google-user-meta"><strong id="googleName"></strong><small id="googleEmail"></small></span>
+          <button id="googleSignOutBtn" class="side-link google-signout" type="button">登出</button>
+        </div>
         <button id="openSettingsBtn" class="side-link" type="button">
           <span class="btn-icon" data-icon="settings"></span>設定
         </button>
@@ -236,6 +242,25 @@
             <input id="removeDeviceLimitInput" type="checkbox">
             <span>移除裝置限制（手機可運作筆電限定 AI）</span>
           </label>
+        </section>
+
+        <section>
+          <h3>Google 帳號登入</h3>
+          <p class="hint">
+            使用免費的 Google Identity Services（不用 Firebase、不用後端）。
+            到 <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a>
+            建立 OAuth 用戶端 ID（類型選「網頁應用程式」，已授權的 JavaScript 來源加入
+            <code>https://c112a002.github.io</code>），把 Client ID 貼到下面儲存即可在側邊欄登入。
+            登入資訊只存在這台裝置的瀏覽器。
+          </p>
+          <label class="field">
+            <span>Google OAuth Client ID</span>
+            <input id="googleClientId" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="api-actions">
+            <button id="googleClientSaveBtn" class="ghost-btn" type="button">儲存 Client ID</button>
+          </div>
+          <p class="hint" id="googleStatus"></p>
         </section>
 
         <section>

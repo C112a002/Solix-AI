@@ -655,3 +655,11 @@ a { color: var(--accent); }
 
 .danger-check span { color: #dc2626; font-weight: 600; }
 .danger-check input { accent-color: #dc2626; }
+
+.google-signin { display: flex; justify-content: center; padding: 4px 0; }
+.google-user { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
+.google-user img { width: 32px; height: 32px; border-radius: 50%; }
+.google-user-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.google-user-meta strong, .google-user-meta small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.google-user-meta small { color: var(--muted); font-size: 0.75rem; }
+.google-signout { width: auto; }

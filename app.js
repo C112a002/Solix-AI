@@ -225,6 +225,8 @@ const els = {};
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
   "apiPreset", "apiType", "apiBaseUrl", "apiKey", "apiModel", "apiModelList",
+  "googleSignIn", "googleUser", "googleAvatar", "googleName", "googleEmail",
+  "googleSignOutBtn", "googleClientId", "googleClientSaveBtn", "googleStatus",
   "apiRemember", "apiTestBtn", "apiSaveBtn", "apiClearBtn", "apiStatus",
 ].forEach((id) => (els[id] = $(id)));
 
@@ -2049,6 +2051,81 @@ function setupVoiceInput() {
   });
 }
 
+
+/* ---------- Google 帳號登入（Google Identity Services，免費、免後端） ---------- */
+
+function decodeJwtPayload(token) {
+  const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  const json = decodeURIComponent(
+    atob(part).split("").map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")
+  );
+  return JSON.parse(json);
+}
+
+function renderGoogleUser() {
+  let profile = null;
+  try { profile = JSON.parse(localStorage.getItem("solix-google-user") || "null"); } catch {}
+  if (profile && profile.exp && profile.exp * 1000 < Date.now()) profile = null;
+  const signedIn = Boolean(profile);
+  els.googleUser.hidden = !signedIn;
+  els.googleSignIn.hidden = signedIn;
+  if (signedIn) {
+    els.googleAvatar.src = profile.picture || "";
+    els.googleName.textContent = profile.name || profile.email || "Google 使用者";
+    els.googleEmail.textContent = profile.email || "";
+  }
+  els.googleStatus.textContent = signedIn
+    ? `已登入：${profile.email || profile.name || ""}`
+    : (localStorage.getItem("solix-google-client-id") ? "尚未登入，可在側邊欄點 Google 登入按鈕。" : "尚未設定 Client ID。");
+}
+
+let googleScriptLoading = null;
+function loadGoogleScript() {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  if (!googleScriptLoading) {
+    googleScriptLoading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+  return googleScriptLoading;
+}
+
+async function initGoogleSignIn() {
+  renderGoogleUser();
+  const clientId = (localStorage.getItem("solix-google-client-id") || "").trim();
+  els.googleClientId.value = clientId;
+  if (!clientId) return;
+  try {
+    await loadGoogleScript();
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: (response) => {
+        try {
+          const p = decodeJwtPayload(response.credential);
+          localStorage.setItem("solix-google-user", JSON.stringify({
+            name: p.name, email: p.email, picture: p.picture, sub: p.sub, exp: p.exp,
+          }));
+          renderGoogleUser();
+          toast(`已登入 Google：${p.email || p.name || ""}`);
+        } catch {
+          toast("Google 登入失敗，請再試一次");
+        }
+      },
+    });
+    els.googleSignIn.innerHTML = "";
+    window.google.accounts.id.renderButton(els.googleSignIn, {
+      theme: "outline", size: "large", text: "signin_with", locale: "zh_TW", width: 240,
+    });
+  } catch {
+    els.googleStatus.textContent = "Google 登入元件載入失敗，請檢查網路後重新整理。";
+  }
+}
+
 /* ---------- 設定 ---------- */
 
 let settingsOpenedAt = 0;
@@ -2228,6 +2305,23 @@ function bindEvents() {
   els.idleUnloadInput.addEventListener("change", () => {
     localStorage.setItem("solix-idle-unload", els.idleUnloadInput.checked ? "1" : "0");
     scheduleIdleUnload();
+  });
+  els.googleClientSaveBtn.addEventListener("click", () => {
+    const id = els.googleClientId.value.trim();
+    if (id && !id.endsWith(".apps.googleusercontent.com")) {
+      toast("Client ID 格式看起來不對，應以 .apps.googleusercontent.com 結尾");
+      return;
+    }
+    if (id) localStorage.setItem("solix-google-client-id", id);
+    else localStorage.removeItem("solix-google-client-id");
+    toast(id ? "已儲存 Google Client ID" : "已清除 Google Client ID");
+    initGoogleSignIn();
+  });
+  els.googleSignOutBtn.addEventListener("click", () => {
+    localStorage.removeItem("solix-google-user");
+    window.google?.accounts?.id?.disableAutoSelect?.();
+    renderGoogleUser();
+    toast("已登出 Google 帳號");
   });
   els.removeDeviceLimitInput.addEventListener("change", () => {
     if (els.removeDeviceLimitInput.checked) {
@@ -2417,6 +2511,7 @@ function restoreSettings() {
 }
 
 bindEvents();
+initGoogleSignIn();
 restoreSettings();
 renderPromptPresets();
 loadApiSettings();
