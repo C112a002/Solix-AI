@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=28">
+  <link rel="stylesheet" href="./styles.css?v=29">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -239,6 +239,10 @@
             <span>閒置 10 分鐘自動卸載模型，釋放記憶體</span>
           </label>
           <label class="field check-field danger-check">
+            <input id="webSearchInput" type="checkbox" checked>
+            <span>聯網查詢（有網路時先上網找資料再回答；離線自動略過）</span>
+          </label>
+          <label class="check-row danger-check">
             <input id="removeDeviceLimitInput" type="checkbox">
             <span>移除裝置限制（手機可運作筆電限定 AI）</span>
           </label>
@@ -370,6 +374,6 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=29"></script>
 </body>
 </html>

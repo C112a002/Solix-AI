@@ -220,7 +220,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput",
   "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -1651,9 +1651,45 @@ function onWorkerError(message, phase) {
   updateModelUI();
 }
 
+
+/* ---------- 聯網查詢（免費免金鑰；離線自動略過） ---------- */
+
+async function fetchWebContext(query) {
+  if (!navigator.onLine || !els.webSearchInput.checked) return "";
+  const q = query.trim().slice(0, 120);
+  if (q.length < 4) return "";
+  const timeout = (ms) => AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
+  const parts = [];
+  const jobs = [
+    fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal: timeout(4000) })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.AbstractText) parts.push(`【DuckDuckGo】${d.AbstractText}`);
+        for (const t of (d.RelatedTopics || []).slice(0, 3)) {
+          if (t.Text) parts.push(`【相關】${t.Text}`);
+        }
+      })
+      .catch(() => {}),
+    fetch(`https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`, { signal: timeout(4000) })
+      .then((r) => r.json())
+      .then((d) => {
+        for (const item of d.query?.search || []) {
+          const text = item.snippet.replace(/<[^>]+>/g, "");
+          if (text) parts.push(`【維基百科 ${item.title}】${text}`);
+        }
+      })
+      .catch(() => {}),
+  ];
+  await Promise.all(jobs);
+  return parts.join("\n").slice(0, 1500);
+}
+
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
-  const system = custom || model.system;
+  let system = custom || model.system;
+  if (state.webContext) {
+    system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
+  }
   const recent = [];
   for (const m of conv.messages.slice(-10)) {
     const content = (m.content || "").trim();
@@ -1667,7 +1703,7 @@ function buildPromptMessages(conv, model) {
   return [{ role: "system", content: system }, ...recent];
 }
 
-function startGeneration(conv) {
+async function startGeneration(conv) {
   const model =
     state.selectedId === "api" ? apiModel() : modelById(state.loadedId);
   state.genModelName = model?.name || "";
@@ -1687,6 +1723,13 @@ function startGeneration(conv) {
   els.messages.appendChild(wrap);
   state.streamEl = wrap.querySelector(".msg-content");
   scrollToBottom();
+  state.webContext = "";
+  const lastUser = [...conv.messages].reverse().find((m) => m.role === "user");
+  if (lastUser && navigator.onLine && els.webSearchInput.checked) {
+    state.streamEl.innerHTML = "聯網查詢中…";
+    state.webContext = await fetchWebContext(lastUser.content || "");
+    if (state.webContext) state.streamEl.innerHTML = "已取得網路資料，生成中…";
+  }
   updateModelUI();
   updateSendButton();
 
@@ -2307,6 +2350,9 @@ function bindEvents() {
     localStorage.setItem("solix-idle-unload", els.idleUnloadInput.checked ? "1" : "0");
     scheduleIdleUnload();
   });
+  els.webSearchInput.addEventListener("change", () => {
+    localStorage.setItem("solix-web-search", els.webSearchInput.checked ? "1" : "0");
+  });
   els.googleClientSaveBtn.addEventListener("click", () => {
     const id = els.googleClientId.value.trim();
     if (id && !id.endsWith(".apps.googleusercontent.com")) {
@@ -2507,6 +2553,7 @@ function restoreSettings() {
   const idle = localStorage.getItem("solix-idle-unload");
   if (idle !== null) els.idleUnloadInput.checked = idle === "1";
   els.removeDeviceLimitInput.checked = state.removeDeviceLimit;
+  els.webSearchInput.checked = localStorage.getItem("solix-web-search") !== "0";
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
   syncPromptPresetActive();
 }
