@@ -1654,10 +1654,35 @@ function onWorkerError(message, phase) {
 
 /* ---------- 聯網查詢（免費免金鑰；離線自動略過） ---------- */
 
+
+async function fetchTavilyContext(query) {
+  // 經 Cloudflare Worker 代理呼叫 Tavily，金鑰放在 Worker secret，不在前端
+  try {
+    const res = await fetch("https://solix-search.solovwar-auth.workers.dev", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
+    });
+    if (!res.ok) return "";
+    const data = await res.json();
+    const parts = [];
+    if (data.answer) parts.push(`【Tavily 摘要】${data.answer}`);
+    for (const r of data.results || []) {
+      if (r.content) parts.push(`【${r.title || "來源"}】${r.content.slice(0, 400)}`);
+    }
+    return parts.join("\n").slice(0, 2500);
+  } catch {
+    return "";
+  }
+}
+
 async function fetchWebContext(query) {
   if (!navigator.onLine || !els.webSearchInput.checked) return "";
   const q = query.trim().slice(0, 120);
   if (q.length < 4) return "";
+  const tavily = await fetchTavilyContext(q);
+  if (tavily) return tavily;
   const timeout = (ms) => AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
   const parts = [];
   const jobs = [
