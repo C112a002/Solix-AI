@@ -2134,12 +2134,14 @@ function openSettings(focusSystemPrompt = false) {
   settingsOpenedAt = Date.now();
   closeSidebarMobile();
   els.settingsModal.hidden = false;
+  els.settingsModal.style.setProperty("display", "flex", "important");
   if (focusSystemPrompt) {
     setTimeout(() => els.systemPromptInput.focus(), 50);
   }
 }
 function closeSettings() {
   els.settingsModal.hidden = true;
+  els.settingsModal.style.removeProperty("display");
 }
 
 /* ---------- 事件綁定 ---------- */
