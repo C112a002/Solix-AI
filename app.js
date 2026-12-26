@@ -2076,7 +2076,7 @@ function renderGoogleUser() {
   }
   els.googleStatus.textContent = signedIn
     ? `已登入：${profile.email || profile.name || ""}`
-    : (localStorage.getItem("solix-google-client-id") ? "尚未登入，可在側邊欄點 Google 登入按鈕。" : "尚未設定 Client ID。");
+    : "尚未登入，可在側邊欄點 Google 登入按鈕。";
 }
 
 let googleScriptLoading = null;
@@ -2097,7 +2097,8 @@ function loadGoogleScript() {
 
 async function initGoogleSignIn() {
   renderGoogleUser();
-  const clientId = (localStorage.getItem("solix-google-client-id") || "").trim();
+  const DEFAULT_GOOGLE_CLIENT_ID = "172990571507-ssvl2hvph469sgdfc5a7jc8q04lha2mo.apps.googleusercontent.com";
+  const clientId = (localStorage.getItem("solix-google-client-id") || DEFAULT_GOOGLE_CLIENT_ID).trim();
   els.googleClientId.value = clientId;
   if (!clientId) return;
   try {
