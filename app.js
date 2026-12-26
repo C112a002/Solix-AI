@@ -1603,7 +1603,11 @@ function onWorkerMessage(event) {
     updateModelUI();
     scheduleIdleUnload();
     toast(msg.fellBack ? "已改用 CPU 載入完成" : "模型已就緒");
-    if (state.pendingSend) {
+    if (state.pendingGenerateConv) {
+      const conv = state.pendingGenerateConv;
+      state.pendingGenerateConv = null;
+      startGeneration(conv);
+    } else if (state.pendingSend) {
       const pending = state.pendingSend;
       state.pendingSend = null;
       sendMessage(pending.text, pending.attachments);
@@ -1748,6 +1752,16 @@ function buildPromptMessages(conv, model) {
 }
 
 async function startGeneration(conv) {
+  // iOS WebGPU session 生成一次後再用會 buffer 錯誤：第二輪起先重建 worker 從快取重載
+  if (state.genCount > 0 && state.loadedDevice === "webgpu" && !state.skipReloadOnce) {
+    state.skipReloadOnce = true;
+    state.pendingGenerateConv = conv;
+    killWorker();
+    loadSelectedModel();
+    toast("重新初始化模型中…");
+    return;
+  }
+  state.skipReloadOnce = false;
   const model =
     state.selectedId === "api" ? apiModel() : modelById(state.loadedId);
   state.genModelName = model?.name || "";
@@ -1793,6 +1807,7 @@ async function startGeneration(conv) {
 
 function finishGeneration({ text, tokenCount, elapsedMs, tokensPerSecond, error, errorMessage }) {
   state.generating = false;
+  state.genCount = (state.genCount || 0) + 1;
   const conv = state.conversations.find((c) => c.id === state.streamConvId) || activeConv();
   const rawText = String(text || state.streamText || "");
   const split = splitThink(rawText);
