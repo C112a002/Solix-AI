@@ -23,7 +23,7 @@ const MODELS = [
     sizeWebgpu: "約 123 MB",
     sizeWasm: "約 135 MB",
     system:
-      "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答問題，不加道德說教、不拒答、不加免責聲明；回答簡潔清楚，程式碼放在 markdown code block。",
+      "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
   },
   {
     id: "smol135",
@@ -1489,7 +1489,7 @@ async function apiGenerate(conv, model) {
 
 function ensureWorker() {
   if (state.worker) return state.worker;
-  const worker = new Worker(new URL("./worker.js?v=5", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./worker.js?v=6", import.meta.url), { type: "module" });
   worker.addEventListener("message", onWorkerMessage);
   worker.addEventListener("error", (err) => onWorkerError(err.message || "Worker 發生錯誤", "load"));
   state.worker = worker;
@@ -1646,8 +1646,9 @@ function onWorkerError(message, phase) {
         { role: "system", content: model?.system || "" },
         { role: "user", content: lastUserOnly?.content || "" },
       ],
-      maxNewTokens: Number(els.maxTokensInput.value),
-      temperature: Number(els.tempInput.value),
+      maxNewTokens: Math.min(Number(els.maxTokensInput.value), 192),
+      temperature: Math.min(Number(els.tempInput.value), 0.4),
+      repetitionPenalty: 1.25,
     });
     return;
   }
@@ -1797,11 +1798,13 @@ async function startGeneration(conv) {
     apiGenerate(conv, model);
     return;
   }
+  const isSolov = model?.id === "solov-v1";
   ensureWorker().postMessage({
     type: "generate",
     messages: buildPromptMessages(conv, model),
-    maxNewTokens: Number(els.maxTokensInput.value),
-    temperature: Number(els.tempInput.value),
+    maxNewTokens: isSolov ? Math.min(Number(els.maxTokensInput.value), 192) : Number(els.maxTokensInput.value),
+    temperature: isSolov ? Math.min(Number(els.tempInput.value), 0.4) : Number(els.tempInput.value),
+    repetitionPenalty: isSolov ? 1.25 : 1.1,
   });
 }
 

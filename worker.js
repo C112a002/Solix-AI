@@ -164,7 +164,7 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
   throw lastError || new Error("模型載入失敗");
 }
 
-async function generate({ messages, maxNewTokens, temperature }) {
+async function generate({ messages, maxNewTokens, temperature, repetitionPenalty }) {
   if (!generator) throw new Error("模型尚未載入");
   stopper.reset();
 
@@ -189,7 +189,7 @@ async function generate({ messages, maxNewTokens, temperature }) {
     max_new_tokens: maxNewTokens,
     do_sample: doSample,
     ...(doSample ? { temperature, top_p: 0.9 } : {}),
-    repetition_penalty: 1.1,
+    repetition_penalty: repetitionPenalty || 1.1,
     streamer,
     stopping_criteria: stopper,
   });
