@@ -1628,16 +1628,20 @@ function onWorkerError(message, phase) {
   state.initTimer = null;
   const wasLoading = state.loading;
   state.loading = false;
-  if (state.generating && state.webContext && !state.webRetried && state.genConv) {
+  if (state.generating && !state.webRetried && state.genConv) {
     // WebGPU 緩衝區錯誤常與過長輸入有關：拿掉網路資料自動重試一次
     state.webRetried = true;
     state.webContext = "";
     state.streamText = "";
     if (state.streamEl) state.streamEl.innerHTML = "生成出錯，改用本機資料重試中…";
     const model = modelById(state.loadedId);
+    const lastUserOnly = [...state.genConv.messages].reverse().find((m) => m.role === "user");
     ensureWorker().postMessage({
       type: "generate",
-      messages: buildPromptMessages(state.genConv, model),
+      messages: [
+        { role: "system", content: model?.system || "" },
+        { role: "user", content: lastUserOnly?.content || "" },
+      ],
       maxNewTokens: Number(els.maxTokensInput.value),
       temperature: Number(els.tempInput.value),
     });
@@ -1731,8 +1735,8 @@ function buildPromptMessages(conv, model) {
     system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
   }
   const recent = [];
-  for (const m of conv.messages.slice(-10)) {
-    const content = (m.content || "").trim();
+  for (const m of conv.messages.slice(-6)) {
+    const content = (m.content || "").trim().slice(0, 1000);
     if (!content) continue; // 空訊息會被 Anthropic 等 API 拒絕
     const last = recent[recent.length - 1];
     if (last && last.role === m.role) last.content += "\n\n" + content;
