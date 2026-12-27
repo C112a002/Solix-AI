@@ -40,6 +40,19 @@ const MODELS = [
     system: "",
   },
   {
+    id: "solo-v1",
+    name: "Solo AI v1 獨奏 AI",
+    tag: "無審查",
+    group: "Solix 專屬模型",
+    isMusic: true,
+    modelId: "solo-v1",
+    desc: "Solix 專屬音樂生成 AI：輸入描述（風格、情緒、樂器）即可生成音樂，在裝置端即時合成，免下載、免聯網。",
+    params: "音樂",
+    sizeWebgpu: "免下載",
+    sizeWasm: "免下載",
+    system: "",
+  },
+  {
     id: "smol135",
     name: "SmolLM2-135M",
     tag: "最輕量",
@@ -317,6 +330,7 @@ const activeConv = () => state.conversations.find((c) => c.id === state.activeId
 
 function plannedBackend(model) {
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
+  if (model.isMusic) return { device: "music", dtype: "music", size: "免下載", label: "音樂 · 裝置端合成" };
   if (model.isImage) return { device: "image", dtype: "image", size: "免下載", label: "生圖 · 需聯網" };
   if (model.wasmOnly) {
     return { device: "wasm", dtype: model.wasmDtype, size: model.sizeWasm, label: `WASM（CPU）· ${model.wasmDtype}` };
@@ -362,6 +376,7 @@ function inlineMd(s) {
   return masked
     .replace(/!\[([^\]]*)\]\(((?:https?:|data:image\/)[^)\s]+)\)/g,
       '<img src="$2" alt="$1" class="gen-image" loading="lazy">')
+    .replace(/\[audio\]\((data:audio\/[^)\s]+)\)/g, '<audio controls src="$1" class="gen-audio"></audio>')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -1532,6 +1547,19 @@ function loadSelectedModel() {
     }
     return;
   }
+  if (model.isMusic) {
+    state.loadedId = model.id;
+    state.loadedDevice = "music";
+    state.loadedDtype = "music";
+    updateModelUI();
+    toast("Solo AI 已就緒，輸入描述即可生成音樂");
+    if (state.pendingSend) {
+      const pending = state.pendingSend;
+      state.pendingSend = null;
+      sendMessage(pending.text, pending.attachments);
+    }
+    return;
+  }
   if (model.isImage) {
     state.loadedId = model.id;
     state.loadedDevice = "image";
@@ -1763,6 +1791,68 @@ async function fetchWebContext(query) {
   return parts.join("\n").slice(0, 1500);
 }
 
+
+/* Solo AI v1: 裝置端程序化音樂合成（依描述種子生成旋律/和弦/節奏） */
+async function synthesizeMusicWav(prompt) {
+  let seed = 2166136261;
+  for (const ch of prompt) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
+  const rand = () => { seed = Math.imul(seed ^ (seed >>> 15), 2246822519); seed ^= seed >>> 13; return (seed >>> 0) / 4294967296; };
+  const minor = /悲|傷|憂|dark|sad|minor|夜|雨/.test(prompt);
+  const fast = /快|搖滾|電音|rock|edm|dance|熱血/.test(prompt);
+  const calm = /平靜|放鬆|calm|lofi|lo-fi|睡|冥想/.test(prompt);
+  const bpm = fast ? 132 : calm ? 72 : 96;
+  const scale = minor ? [0,2,3,5,7,8,10] : [0,2,4,5,7,9,11];
+  const root = 220 * Math.pow(2, Math.floor(rand()*5)/12);
+  const sr = 44100, seconds = 16, beat = 60/bpm;
+  const ctx = new OfflineAudioContext(2, sr*seconds, sr);
+  const master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+  const note = (freq, t, dur, type, vol) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.05);
+  };
+  const chords = minor ? [[0,3,7],[ -4,0,3],[-2,2,5],[0,3,7]] : [[0,4,7],[5,9,12],[7,11,14],[0,4,7]];
+  let degree = 7;
+  for (let bar = 0; bar < 8; bar++) {
+    const bt = bar*4*beat, chord = chords[bar % chords.length];
+    for (const semi of chord) note(root*Math.pow(2,semi/12), bt, 4*beat, "triangle", 0.12);
+    note(root/2*Math.pow(2,chord[0]/12), bt, 2*beat, "sine", 0.25);
+    note(root/2*Math.pow(2,chord[0]/12), bt+2*beat, 2*beat, "sine", 0.2);
+    for (let i = 0; i < 8; i++) {
+      if (rand() < 0.2) continue;
+      degree = Math.max(0, Math.min(13, degree + Math.floor(rand()*5)-2));
+      const semi = scale[degree % 7] + 12*Math.floor(degree/7);
+      note(root*2*Math.pow(2,semi/12), bt+i*beat/2, beat*0.9, calm ? "sine" : "square", 0.08);
+    }
+    if (!calm) for (let i = 0; i < 4; i++) {
+      const t = bt+i*beat;
+      const buf = ctx.createBuffer(1, sr*0.05, sr), d = buf.getChannelData(0);
+      for (let j = 0; j < d.length; j++) d[j] = (Math.random()*2-1)*(1-j/d.length);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const g = ctx.createGain(); g.gain.value = i%2 ? 0.15 : 0.05;
+      const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 6000;
+      src.connect(f); f.connect(g); g.connect(master); src.start(t);
+    }
+  }
+  const rendered = await ctx.startRendering();
+  // WAV encode
+  const ch0 = rendered.getChannelData(0), ch1 = rendered.getChannelData(1);
+  const buf = new ArrayBuffer(44 + ch0.length*4), v = new DataView(buf);
+  const wstr = (o,s) => { for (let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  wstr(0,"RIFF"); v.setUint32(4, 36+ch0.length*4, true); wstr(8,"WAVEfmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,2,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
+  wstr(36,"data"); v.setUint32(40, ch0.length*4, true);
+  for (let i=0;i<ch0.length;i++) {
+    v.setInt16(44+i*4, Math.max(-1,Math.min(1,ch0[i]))*32767, true);
+    v.setInt16(46+i*4, Math.max(-1,Math.min(1,ch1[i]))*32767, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   let system = custom || model.system;
@@ -1830,6 +1920,23 @@ async function startGeneration(conv) {
   updateModelUI();
   updateSendButton();
 
+
+  if (model?.isMusic) {
+    const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
+    state.streamEl.innerHTML = "Solo 生成音樂中…";
+    try {
+      const wav = await synthesizeMusicWav(prompt);
+      const dataUrl = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.readAsDataURL(wav);
+      });
+      finishGeneration({ text: `🎵 ${prompt}\n\n[audio](${dataUrl})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+    } catch (e) {
+      finishGeneration({ text: "", error: true, errorMessage: "音樂生成失敗：" + e.message });
+    }
+    return;
+  }
   if (model?.isImage) {
     const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
     const seed = Math.floor(Math.random() * 1000000);
