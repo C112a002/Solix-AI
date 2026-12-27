@@ -1766,16 +1766,17 @@ async function fetchWebContext(query) {
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   let system = custom || model.system;
-  const activeSkills = loadSkills().filter((sk) => sk.enabled);
+  const isSolovModel = model?.id === "solov-v1";
+  const activeSkills = isSolovModel ? [] : loadSkills().filter((sk) => sk.enabled);
   if (activeSkills.length) {
     system += "\n\n以下是已啟用的技能，依技能說明做事：\n" +
       activeSkills.map((sk) => `【技能：${sk.name}】\n${sk.body.slice(0, 3000)}`).join("\n\n");
   }
-  if (state.webContext) {
+  if (state.webContext && !isSolovModel) {
     system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
   }
   const recent = [];
-  for (const m of conv.messages.slice(-6)) {
+  for (const m of conv.messages.slice(isSolovModel ? -2 : -6)) {
     const content = (m.content || "").trim().slice(0, 1000);
     if (!content) continue; // 空訊息會被 Anthropic 等 API 拒絕
     const last = recent[recent.length - 1];
