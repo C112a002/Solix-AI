@@ -1849,9 +1849,9 @@ async function startGeneration(conv) {
       state.streamEl.innerHTML = `免費生圖冷卻中，約 ${Math.ceil(waitMs / 1000)} 秒後自動生成…`;
       await new Promise((r) => setTimeout(r, waitMs));
     }
-    // Pollinations 超限時回一張非 512x512 的限制提示圖且會被快取：
-    // 檢查尺寸，不是 512x512 就等冷卻換 seed 重生，最多 3 次
-    for (let attempt = 0; attempt < 3; attempt++) {
+    // Pollinations 超限回 JSON 錯誤且圖片網址快取一年：
+    // 用 fetch 檢查狀態，成功轉 data URL 顯示，避免快取到限制圖
+    for (let attempt = 0; attempt < 4; attempt++) {
       state.lastImageAt = Date.now();
       state.streamEl.innerHTML = attempt
         ? "剛才碰到免費額度限制，冷卻後自動重生中…"
@@ -1859,19 +1859,21 @@ async function startGeneration(conv) {
       const tryUrl = attempt
         ? url.replace(/seed=\d+/, "seed=" + Math.floor(Math.random() * 1000000))
         : url;
-      const ok = await new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(
-          backend === "custom" || (img.naturalWidth === 512 && img.naturalHeight === 512)
-            ? tryUrl : null);
-        img.onerror = () => resolve(null);
-        img.src = tryUrl;
-      });
-      if (ok) {
-        finishGeneration({ text: `![${prompt}](${ok})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
-        return;
-      }
-      if (attempt < 2) {
+      try {
+        const resp = await fetch(tryUrl, { cache: "no-store" });
+        const ctype = resp.headers.get("content-type") || "";
+        if (resp.ok && ctype.startsWith("image/")) {
+          const blob = await resp.blob();
+          const dataUrl = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(r.result);
+            r.readAsDataURL(blob);
+          });
+          finishGeneration({ text: `![${prompt}](${dataUrl})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+          return;
+        }
+      } catch {}
+      if (attempt < 3) {
         state.streamEl.innerHTML = "免費生圖冷卻中，約 46 秒後自動重生…";
         await new Promise((r) => setTimeout(r, 46000));
       }
