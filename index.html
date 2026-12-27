@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=39">
+  <link rel="stylesheet" href="./styles.css?v=40">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -253,6 +253,7 @@
             <span>自訂生圖端點網址（用 {prompt} 代表描述，例如 https://你的服務/generate?prompt={prompt}）</span>
             <input id="imageEndpointInput" type="url" placeholder="https://example.com/generate?prompt={prompt}">
           </label>
+          <p class="field"><a href="./solovia-api.html" target="_blank" rel="noopener">Solovia 本機 API 說明頁</a></p>
           <label class="field check-field danger-check">
             <input id="removeDeviceLimitInput" type="checkbox">
             <span>移除裝置限制（手機可運作筆電限定 AI）</span>
@@ -385,6 +386,6 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=39"></script>
+  <script type="module" src="./app.js?v=40"></script>
 </body>
 </html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solovia AI v1 本機 API 說明 · Solix AI</title>
+<style>
+body{font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;max-width:760px;margin:0 auto;padding:24px 18px 60px;line-height:1.7;color:#1c1c1e;background:#fff}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}pre{background:#222!important}}
+pre{background:#f4f4f5;padding:14px;border-radius:10px;overflow-x:auto}
+code{font-family:ui-monospace,Menlo,monospace}
+a{color:#7c3aed}
+</style>
+</head>
+<body>
+<p><a href="./">← 回 Solix AI</a></p>
+<h1>Solovia AI v1 本機 API 說明</h1>
+<p>Solovia AI v1（索洛維亞 AI）是 Solix 專屬生圖模型：SD1.5 + 自訓 LoRA（CC0 照片資料 5,000 張訓練）。模型公開於 Hugging Face：
+<a href="https://huggingface.co/C112a002/solovia-ai-v1" target="_blank" rel="noopener">C112a002/solovia-ai-v1</a>（完整模型）、
+<a href="https://huggingface.co/C112a002/solovia-ai-v1-lora" target="_blank" rel="noopener">C112a002/solovia-ai-v1-lora</a>（LoRA）。</p>
+<h2>生圖來源切換</h2>
+<p>設定 → 生成 →「Solovia 生圖來源」可選：</p>
+<ul>
+<li><b>Pollinations 免費服務</b>：免設定，45 秒一張，網站自動冷卻等待。</li>
+<li><b>自己生成（自訂端點）</b>：接你自己跑 Solovia 模型的服務，無冷卻，圖由你的模型生成。</li>
+</ul>
+<h2>啟動本機服務</h2>
+<pre><code>pip install diffusers transformers accelerate peft flask pillow torch
+python solovia_api.py</code></pre>
+<p>第一次會從 Hugging Face 下載 Solovia 完整模型（約 2 GB）。有 NVIDIA GPU 自動用 GPU（約數秒一張）；CPU 約數分鐘一張。</p>
+<p>服務腳本 <code>solovia_api.py</code>：</p>
+<pre><code>import io, torch
+from flask import Flask, request, send_file, jsonify
+from diffusers import StableDiffusionPipeline
+
+app = Flask(__name__)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+dtype = torch.float16 if device == "cuda" else torch.float32
+pipe = StableDiffusionPipeline.from_pretrained("C112a002/solovia-ai-v1", torch_dtype=dtype)
+pipe.safety_checker = None
+pipe = pipe.to(device)
+
+@app.after_request
+def cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+@app.route("/generate")
+def generate():
+    prompt = request.args.get("prompt", "").strip()
+    if not prompt:
+        return jsonify(error="prompt required"), 400
+    seed = int(request.args.get("seed", 42))
+    steps = min(50, max(10, int(request.args.get("steps", 25))))
+    g = torch.Generator(device=device).manual_seed(seed)
+    img = pipe(prompt, num_inference_steps=steps, generator=g).images[0]
+    buf = io.BytesIO(); img.save(buf, format="PNG"); buf.seek(0)
+    return send_file(buf, mimetype="image/png")
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=7861)</code></pre>
+<h2>接到 Solix 網站</h2>
+<p>設定 → 生成 → 來源選「自己生成（自訂端點）」，端點填：</p>
+<pre><code>http://localhost:7861/generate?prompt={prompt}&amp;seed={seed}</code></pre>
+<p><code>{prompt}</code> 代表描述、<code>{seed}</code> 代表種子，服務回傳圖片即可。</p>
+<p>注意：Solix 是 https 網站，瀏覽器只允許 https 或 localhost 端點。同一台電腦開網站可直接用 localhost；手機要用 https 通道，例如免費的
+<code>cloudflared tunnel --url http://localhost:7861</code>，把產生的 https 網址填進端點（後面加 <code>/generate?prompt={prompt}&amp;seed={seed}</code>）。</p>
+<h2>商用</h2>
+<p>Solovia 模型底模 SD1.5 為 CreativeML OpenRAIL-M，可商用（禁止違法、冒充、傷害等用途）；訓練資料為 CC0。自己用模型生成的圖可商用。經 Pollinations 服務生成的圖，商用前請確認其條款。</p>
+</body>
+</html>
