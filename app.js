@@ -1889,9 +1889,9 @@ async function startGeneration(conv) {
   ensureWorker().postMessage({
     type: "generate",
     messages: buildPromptMessages(conv, model),
-    maxNewTokens: isSolov ? Math.min(Number(els.maxTokensInput.value), 192) : Number(els.maxTokensInput.value),
-    temperature: isSolov ? Math.min(Number(els.tempInput.value), 0.4) : Number(els.tempInput.value),
-    repetitionPenalty: isSolov ? 1.25 : 1.1,
+    maxNewTokens: isSolov ? Math.min(Number(els.maxTokensInput.value), 128) : Number(els.maxTokensInput.value),
+    temperature: isSolov ? Math.min(Number(els.tempInput.value), 0.2) : Number(els.tempInput.value),
+    repetitionPenalty: isSolov ? 1.4 : 1.1,
   });
 }
 
