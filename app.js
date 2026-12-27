@@ -980,19 +980,6 @@ function renderModelOptions() {
     const plan = plannedBackend(model);
     const selected = model.id === state.selectedId;
     const loaded = model.id === state.loadedId;
-    if (model.isImage) {
-    state.loadedId = model.id;
-    state.loadedDevice = "image";
-    state.loadedDtype = "image";
-    updateModelUI();
-    toast("Solovia AI 已就緒，輸入描述即可生圖");
-    if (state.pendingSend) {
-      const pending = state.pendingSend;
-      state.pendingSend = null;
-      sendMessage(pending.text, pending.attachments);
-    }
-    return;
-  }
   const lockReason = modelLockReason(model);
     const btn = document.createElement("button");
     btn.type = "button";
