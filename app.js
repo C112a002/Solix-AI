@@ -234,7 +234,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput",
   "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -1827,8 +1827,19 @@ async function startGeneration(conv) {
   if (model?.isImage) {
     const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
     const seed = Math.floor(Math.random() * 1000000);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true`;
-    const waitMs = Math.max(0, 46000 - (Date.now() - (state.lastImageAt || 0)));
+    const backend = localStorage.getItem("solix-image-backend") || "pollinations";
+    const endpoint = (localStorage.getItem("solix-image-endpoint") || "").trim();
+    let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true`;
+    if (backend === "custom") {
+      if (!endpoint) {
+        finishGeneration({ text: "", error: true, errorMessage: "尚未設定自訂生圖端點：到設定「生成」區填入你自己 Solovia 服務的網址，或切回 Pollinations。" });
+        return;
+      }
+      url = endpoint.includes("{prompt}")
+        ? endpoint.replaceAll("{prompt}", encodeURIComponent(prompt)).replaceAll("{seed}", String(seed))
+        : `${endpoint}${endpoint.includes("?") ? "&" : "?"}prompt=${encodeURIComponent(prompt)}&seed=${seed}`;
+    }
+    const waitMs = backend === "custom" ? 0 : Math.max(0, 46000 - (Date.now() - (state.lastImageAt || 0)));
     if (waitMs > 0) {
       state.streamEl.innerHTML = `免費生圖冷卻中，約 ${Math.ceil(waitMs / 1000)} 秒後自動生成…`;
       await new Promise((r) => setTimeout(r, waitMs));
@@ -2464,6 +2475,12 @@ function bindEvents() {
   els.webSearchInput.addEventListener("change", () => {
     localStorage.setItem("solix-web-search", els.webSearchInput.checked ? "1" : "0");
   });
+  els.imageBackendInput.addEventListener("change", () => {
+    localStorage.setItem("solix-image-backend", els.imageBackendInput.value);
+  });
+  els.imageEndpointInput.addEventListener("change", () => {
+    localStorage.setItem("solix-image-endpoint", els.imageEndpointInput.value.trim());
+  });
   els.googleClientSaveBtn.addEventListener("click", () => {
     const id = els.googleClientId.value.trim();
     if (id && !id.endsWith(".apps.googleusercontent.com")) {
@@ -2665,6 +2682,8 @@ function restoreSettings() {
   if (idle !== null) els.idleUnloadInput.checked = idle === "1";
   els.removeDeviceLimitInput.checked = state.removeDeviceLimit;
   els.webSearchInput.checked = localStorage.getItem("solix-web-search") !== "0";
+  els.imageBackendInput.value = localStorage.getItem("solix-image-backend") || "pollinations";
+  els.imageEndpointInput.value = localStorage.getItem("solix-image-endpoint") || "";
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
   syncPromptPresetActive();
 }

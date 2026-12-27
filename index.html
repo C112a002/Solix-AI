@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=38">
+  <link rel="stylesheet" href="./styles.css?v=39">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -242,6 +242,17 @@
             <input id="webSearchInput" type="checkbox" checked>
             <span>聯網查詢（有網路時先上網找資料再回答；離線自動略過）</span>
           </label>
+          <label class="field">
+            <span>Solovia 生圖來源</span>
+            <select id="imageBackendInput">
+              <option value="pollinations">Pollinations 免費服務（45 秒一張）</option>
+              <option value="custom">自己生成（自訂端點）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>自訂生圖端點網址（用 {prompt} 代表描述，例如 https://你的服務/generate?prompt={prompt}）</span>
+            <input id="imageEndpointInput" type="url" placeholder="https://example.com/generate?prompt={prompt}">
+          </label>
           <label class="field check-field danger-check">
             <input id="removeDeviceLimitInput" type="checkbox">
             <span>移除裝置限制（手機可運作筆電限定 AI）</span>
@@ -374,6 +385,6 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=38"></script>
+  <script type="module" src="./app.js?v=39"></script>
 </body>
 </html>
