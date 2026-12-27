@@ -235,7 +235,7 @@ const els = {};
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
   "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput",
-  "systemPromptInput", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
+  "systemPromptInput", "skillList", "skillImportBtn", "skillFromReplyBtn", "skillFileInput", "skillMakeInput", "skillMakeBtn", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
   "apiPreset", "apiType", "apiBaseUrl", "apiKey", "apiModel", "apiModelList",
@@ -1766,6 +1766,11 @@ async function fetchWebContext(query) {
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   let system = custom || model.system;
+  const activeSkills = loadSkills().filter((sk) => sk.enabled);
+  if (activeSkills.length) {
+    system += "\n\n以下是已啟用的技能，依技能說明做事：\n" +
+      activeSkills.map((sk) => `【技能：${sk.name}】\n${sk.body.slice(0, 3000)}`).join("\n\n");
+  }
   if (state.webContext) {
     system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
   }
@@ -2475,6 +2480,24 @@ function bindEvents() {
   els.webSearchInput.addEventListener("change", () => {
     localStorage.setItem("solix-web-search", els.webSearchInput.checked ? "1" : "0");
   });
+  els.skillImportBtn.addEventListener("click", () => els.skillFileInput.click());
+  els.skillFileInput.addEventListener("change", async () => {
+    const f = els.skillFileInput.files?.[0];
+    els.skillFileInput.value = "";
+    if (f) { try { await importSkillFile(f); } catch (e) { toast("匯入技能失敗：" + e.message); } }
+  });
+  els.skillFromReplyBtn.addEventListener("click", () => {
+    const conv = activeConv();
+    const last = [...(conv?.messages || [])].reverse().find((m) => m.role === "assistant");
+    if (!last) { toast("還沒有 AI 回覆可匯入"); return; }
+    addSkill(parseSkillText(last.content, "AI 製作的技能"));
+  });
+  els.skillMakeBtn.addEventListener("click", () => {
+    const want = els.skillMakeInput.value.trim();
+    if (!want) { toast("先描述想要的技能"); return; }
+    closeSettings();
+    sendMessage(`請幫我製作一個 .skill 技能包，技能需求：${want}\n只輸出技能包內容，格式如下，不要加其他說明：\n---\nname: 技能名稱\ndescription: 一句話說明\n---\n\n# 技能名稱\n\n## 何時使用\n...\n\n## 做法\n1. ...`);
+  });
   els.imageBackendInput.addEventListener("change", () => {
     localStorage.setItem("solix-image-backend", els.imageBackendInput.value);
   });
@@ -2688,7 +2711,86 @@ function restoreSettings() {
   syncPromptPresetActive();
 }
 
+
+/* ---------- 技能 (.skill) ---------- */
+function loadSkills() {
+  try { return JSON.parse(localStorage.getItem("solix-skills") || "[]"); } catch { return []; }
+}
+function saveSkills(list) { localStorage.setItem("solix-skills", JSON.stringify(list)); }
+function parseSkillText(text, fallbackName) {
+  let name = fallbackName || "未命名技能", description = "", body = text.trim();
+  const fm = body.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (fm) {
+    for (const line of fm[1].split("\n")) {
+      const m = line.match(/^(name|description)\s*:\s*(.+)$/);
+      if (m) { if (m[1] === "name") name = m[2].trim(); else description = m[2].trim(); }
+    }
+    body = body.slice(fm[0].length).trim();
+  }
+  const h1 = body.match(/^#\s+(.+)$/m);
+  if (h1 && name === (fallbackName || "未命名技能")) name = h1[1].trim();
+  return { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), name, description, body, enabled: true };
+}
+function addSkill(skill) {
+  const list = loadSkills();
+  list.push(skill); saveSkills(list); renderSkills();
+  toast(`技能「${skill.name}」已匯入並啟用`);
+}
+function renderSkills() {
+  const list = loadSkills();
+  els.skillList.innerHTML = list.length ? "" : '<p class="hint">尚未匯入技能。</p>';
+  for (const sk of list) {
+    const row = document.createElement("div"); row.className = "skill-row";
+    const label = document.createElement("label"); label.className = "check-field";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = sk.enabled;
+    cb.addEventListener("change", () => {
+      const l = loadSkills(); const t = l.find((x) => x.id === sk.id);
+      if (t) { t.enabled = cb.checked; saveSkills(l); }
+    });
+    const span = document.createElement("span");
+    span.textContent = sk.description ? `${sk.name} — ${sk.description}` : sk.name;
+    label.append(cb, span);
+    const exp = document.createElement("button"); exp.type = "button"; exp.className = "ghost-btn"; exp.textContent = "匯出";
+    exp.addEventListener("click", () => {
+      const md = `---\nname: ${sk.name}\ndescription: ${sk.description || ""}\n---\n\n${sk.body}\n`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+      a.download = `${sk.name}.skill.md`; a.click(); URL.revokeObjectURL(a.href);
+    });
+    const del = document.createElement("button"); del.type = "button"; del.className = "ghost-btn"; del.textContent = "刪除";
+    del.addEventListener("click", () => { saveSkills(loadSkills().filter((x) => x.id !== sk.id)); renderSkills(); });
+    row.append(label, exp, del);
+    els.skillList.appendChild(row);
+  }
+}
+async function importSkillFile(file) {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".zip") || lower.endsWith(".skill")) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    if (buf[0] === 0x50 && buf[1] === 0x4b) { // zip
+      const fflate = await import("https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js");
+      const entries = fflate.unzipSync(buf);
+      const key = Object.keys(entries).find((k) => /(^|\/)SKILL\.md$/i.test(k)) ||
+                  Object.keys(entries).find((k) => k.toLowerCase().endsWith(".md"));
+      if (!key) { toast("技能包裡找不到 SKILL.md"); return; }
+      addSkill(parseSkillText(new TextDecoder().decode(entries[key]), file.name.replace(/\.(skill|zip)$/i, "")));
+      return;
+    }
+  }
+  const text = await file.text();
+  if (lower.endsWith(".json")) {
+    try {
+      const j = JSON.parse(text);
+      addSkill({ id: Date.now() + "", name: j.name || file.name, description: j.description || "",
+                 body: j.body || j.content || j.instructions || text, enabled: true });
+      return;
+    } catch {}
+  }
+  addSkill(parseSkillText(text, file.name.replace(/\.[^.]+$/, "")));
+}
+
 bindEvents();
+renderSkills();
 initGoogleSignIn();
 restoreSettings();
 renderPromptPresets();

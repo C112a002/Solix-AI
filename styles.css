@@ -667,3 +667,6 @@ a { color: var(--accent); }
 .google-signout { width: auto; }
 
 .gen-image { max-width: 100%; border-radius: 14px; display: block; }
+.skill-list{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.skill-row{display:flex;align-items:center;gap:8px}
+.skill-row label{flex:1;display:flex;gap:8px;align-items:center}

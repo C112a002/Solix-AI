@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=40">
+  <link rel="stylesheet" href="./styles.css?v=41">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -347,6 +347,22 @@
         </section>
 
         <section>
+          <h3>技能（.skill 技能包）</h3>
+          <p class="hint">匯入技能包（.skill/.zip 內含 SKILL.md，或直接 .md/.json），啟用後技能說明會加入系統提示，AI 依技能做事。</p>
+          <div id="skillList" class="skill-list"></div>
+          <div class="data-actions">
+            <button id="skillImportBtn" class="ghost-btn" type="button">匯入技能包</button>
+            <button id="skillFromReplyBtn" class="ghost-btn" type="button">把上一則 AI 回覆匯入為技能</button>
+          </div>
+          <input id="skillFileInput" type="file" accept=".skill,.zip,.md,.json,.txt" hidden>
+          <label class="field">
+            <span>叫 AI 製作技能（描述想要的技能）</span>
+            <input id="skillMakeInput" type="text" placeholder="例如：幫我寫程式時先給範例再解釋">
+          </label>
+          <button id="skillMakeBtn" class="ghost-btn" type="button">叫 AI 製作 .skill</button>
+        </section>
+
+        <section>
           <h3>你的裝置</h3>
           <dl class="device-grid">
             <div><dt>裝置類型</dt><dd id="devKind">偵測中…</dd></div>
@@ -386,6 +402,6 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=40"></script>
+  <script type="module" src="./app.js?v=41"></script>
 </body>
 </html>
