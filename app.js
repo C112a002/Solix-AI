@@ -1792,7 +1792,7 @@ async function fetchWebContext(query) {
 }
 
 
-/* Solo AI v1: 裝置端程序化音樂合成（依描述種子生成旋律/和弦/節奏） */
+/* Solo AI v1: 裝置端程序化音樂合成 v2（多樂器、曲式、殘響、可調秒數） */
 async function synthesizeMusicWav(prompt) {
   let seed = 2166136261;
   for (const ch of prompt) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
@@ -1800,45 +1800,93 @@ async function synthesizeMusicWav(prompt) {
   const minor = /悲|傷|憂|dark|sad|minor|夜|雨/.test(prompt);
   const fast = /快|搖滾|電音|rock|edm|dance|熱血/.test(prompt);
   const calm = /平靜|放鬆|calm|lofi|lo-fi|睡|冥想/.test(prompt);
+  const secMatch = prompt.match(/(\d{1,3})\s*(秒|s\b|sec)/i);
+  const seconds = Math.max(8, Math.min(180, secMatch ? parseInt(secMatch[1], 10) : 30));
   const bpm = fast ? 132 : calm ? 72 : 96;
+  const beat = 60 / bpm, barDur = 4 * beat;
+  const bars = Math.max(4, Math.round(seconds / barDur));
+  const total = bars * barDur + 2;
   const scale = minor ? [0,2,3,5,7,8,10] : [0,2,4,5,7,9,11];
   const root = 220 * Math.pow(2, Math.floor(rand()*5)/12);
-  const sr = 44100, seconds = 16, beat = 60/bpm;
-  const ctx = new OfflineAudioContext(2, sr*seconds, sr);
-  const master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
-  const note = (freq, t, dur, type, vol) => {
-    const o = ctx.createOscillator(), g = ctx.createGain();
+  const sr = 44100;
+  const ctx = new OfflineAudioContext(2, Math.ceil(sr*total), sr);
+  const master = ctx.createGain(); master.gain.value = 0.6;
+  const comp = ctx.createDynamicsCompressor();
+  master.connect(comp); comp.connect(ctx.destination);
+  // 殘響：程序化脈衝響應
+  const verb = ctx.createConvolver();
+  const irLen = sr * 1.8, ir = ctx.createBuffer(2, irLen, sr);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c);
+    for (let i = 0; i < irLen; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/irLen, 2.5); }
+  verb.buffer = ir;
+  const verbGain = ctx.createGain(); verbGain.gain.value = 0.25;
+  verb.connect(verbGain); verbGain.connect(master);
+  const send = (node, amt) => { const g = ctx.createGain(); g.gain.value = amt; node.connect(g); g.connect(verb); };
+  const tone = (freq, t, dur, type, vol, verbAmt = 0.3, decay = null) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
     o.type = type; o.frequency.value = freq;
+    f.type = "lowpass"; f.frequency.value = Math.min(8000, freq * 6);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t+0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t+dur);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.05);
+    g.gain.linearRampToValueAtTime(vol, t + 0.015);
+    if (decay) g.gain.exponentialRampToValueAtTime(0.001, t + decay);
+    else { g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + dur); }
+    o.connect(f); f.connect(g); g.connect(master); send(g, verbAmt);
+    o.start(t); o.stop(t + (decay || dur) + 0.1);
   };
-  const chords = minor ? [[0,3,7],[ -4,0,3],[-2,2,5],[0,3,7]] : [[0,4,7],[5,9,12],[7,11,14],[0,4,7]];
+  const piano = (freq, t, vol) => { tone(freq, t, 1.5, "triangle", vol, 0.35, 1.4); tone(freq*2, t, 0.8, "sine", vol*0.4, 0.3, 0.7); tone(freq*3, t, 0.4, "sine", vol*0.15, 0.2, 0.35); };
+  const strings = (freq, t, dur, vol) => { for (const det of [-6, 0, 6]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sawtooth"; o.frequency.value = freq; o.detune.value = det;
+    const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1800;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol/3, t + 0.4);
+    g.gain.setValueAtTime(vol/3, t + dur - 0.3); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(f); f.connect(g); g.connect(master); send(g, 0.5);
+    o.start(t); o.stop(t + dur + 0.1); } };
+  const noise = (t, dur, vol, hp) => {
+    const buf = ctx.createBuffer(1, Math.ceil(sr*dur), sr), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random()*2-1) * (1 - i/d.length);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = hp;
+    const g = ctx.createGain(); g.gain.value = vol;
+    src.connect(f); f.connect(g); g.connect(master); send(g, 0.15); src.start(t);
+  };
+  const kick = (t) => { const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3); };
+  const progressions = minor
+    ? [[0,3,7],[-4,0,3],[-2,2,5],[0,3,7]]
+    : [[0,4,7],[5,9,12],[7,11,14],[0,4,7]];
   let degree = 7;
-  for (let bar = 0; bar < 8; bar++) {
-    const bt = bar*4*beat, chord = chords[bar % chords.length];
-    for (const semi of chord) note(root*Math.pow(2,semi/12), bt, 4*beat, "triangle", 0.12);
-    note(root/2*Math.pow(2,chord[0]/12), bt, 2*beat, "sine", 0.25);
-    note(root/2*Math.pow(2,chord[0]/12), bt+2*beat, 2*beat, "sine", 0.2);
+  for (let bar = 0; bar < bars; bar++) {
+    const bt = bar * barDur, chord = progressions[bar % 4];
+    const section = bar < 2 ? "intro" : bar >= bars - 2 ? "outro" : (Math.floor(bar/4) % 2 ? "chorus" : "verse");
+    const energy = section === "intro" || section === "outro" ? 0.5 : section === "chorus" ? 1 : 0.75;
+    // 弦樂鋪底 + 鋼琴分解和弦
+    for (const semi of chord) strings(root*Math.pow(2,semi/12), bt, barDur, 0.05*energy);
     for (let i = 0; i < 8; i++) {
-      if (rand() < 0.2) continue;
+      const semi = chord[i % chord.length] + 12;
+      piano(root*Math.pow(2,semi/12), bt + i*beat/2, 0.07*energy);
+    }
+    // 貝斯
+    tone(root/2*Math.pow(2,chord[0]/12), bt, beat*1.8, "sine", 0.3*energy, 0.05);
+    tone(root/2*Math.pow(2,chord[0]/12), bt+2*beat, beat*1.8, "sine", 0.25*energy, 0.05);
+    if (section === "chorus") tone(root/2*Math.pow(2,(chord[0]+7)/12), bt+3*beat, beat*0.9, "sine", 0.2, 0.05);
+    // 鼓組
+    if (!calm && section !== "intro") {
+      kick(bt); kick(bt+2*beat); if (fast) kick(bt+3.5*beat);
+      noise(bt+beat, 0.12, 0.18*energy, 1800); noise(bt+3*beat, 0.12, 0.18*energy, 1800);
+      for (let i = 0; i < 8; i++) noise(bt+i*beat/2, 0.04, (i%2?0.06:0.03)*energy, 7000);
+    }
+    // 主旋律（動機式：每 4 小節重複變奏）
+    if (section !== "intro") for (let i = 0; i < 8; i++) {
+      if (rand() < (section === "chorus" ? 0.1 : 0.25)) continue;
       degree = Math.max(0, Math.min(13, degree + Math.floor(rand()*5)-2));
       const semi = scale[degree % 7] + 12*Math.floor(degree/7);
-      note(root*2*Math.pow(2,semi/12), bt+i*beat/2, beat*0.9, calm ? "sine" : "square", 0.08);
-    }
-    if (!calm) for (let i = 0; i < 4; i++) {
-      const t = bt+i*beat;
-      const buf = ctx.createBuffer(1, sr*0.05, sr), d = buf.getChannelData(0);
-      for (let j = 0; j < d.length; j++) d[j] = (Math.random()*2-1)*(1-j/d.length);
-      const src = ctx.createBufferSource(); src.buffer = buf;
-      const g = ctx.createGain(); g.gain.value = i%2 ? 0.15 : 0.05;
-      const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 6000;
-      src.connect(f); f.connect(g); g.connect(master); src.start(t);
+      piano(root*2*Math.pow(2,semi/12), bt+i*beat/2, 0.13*energy);
     }
   }
   const rendered = await ctx.startRendering();
-  // WAV encode
   const ch0 = rendered.getChannelData(0), ch1 = rendered.getChannelData(1);
   const buf = new ArrayBuffer(44 + ch0.length*4), v = new DataView(buf);
   const wstr = (o,s) => { for (let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
