@@ -1849,12 +1849,34 @@ async function startGeneration(conv) {
       state.streamEl.innerHTML = `免費生圖冷卻中，約 ${Math.ceil(waitMs / 1000)} 秒後自動生成…`;
       await new Promise((r) => setTimeout(r, waitMs));
     }
-    state.lastImageAt = Date.now();
-    state.streamEl.innerHTML = "Solovia 生成圖片中…（約 10–30 秒）";
-    const img = new Image();
-    img.onload = () => finishGeneration({ text: `![${prompt}](${url})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
-    img.onerror = () => finishGeneration({ text: "", error: true, errorMessage: "生圖失敗，請檢查網路後再試一次。" });
-    img.src = url;
+    // Pollinations 超限時回一張非 512x512 的限制提示圖且會被快取：
+    // 檢查尺寸，不是 512x512 就等冷卻換 seed 重生，最多 3 次
+    for (let attempt = 0; attempt < 3; attempt++) {
+      state.lastImageAt = Date.now();
+      state.streamEl.innerHTML = attempt
+        ? "剛才碰到免費額度限制，冷卻後自動重生中…"
+        : "Solovia 生成圖片中…（約 10–30 秒）";
+      const tryUrl = attempt
+        ? url.replace(/seed=\d+/, "seed=" + Math.floor(Math.random() * 1000000))
+        : url;
+      const ok = await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(
+          backend === "custom" || (img.naturalWidth === 512 && img.naturalHeight === 512)
+            ? tryUrl : null);
+        img.onerror = () => resolve(null);
+        img.src = tryUrl;
+      });
+      if (ok) {
+        finishGeneration({ text: `![${prompt}](${ok})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+        return;
+      }
+      if (attempt < 2) {
+        state.streamEl.innerHTML = "免費生圖冷卻中，約 46 秒後自動重生…";
+        await new Promise((r) => setTimeout(r, 46000));
+      }
+    }
+    finishGeneration({ text: "", error: true, errorMessage: "生圖失敗（免費額度限制或網路問題），請稍等一分鐘再試。" });
     return;
   }
   if (model?.isApi) {
