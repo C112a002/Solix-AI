@@ -10,19 +10,19 @@ const MODELS = [
     group: "Solix 專屬模型",
     local: true,
     // iOS Safari WASM q8 初始化會卡死，優先 WebGPU q4（fp16 轉換型別不符）；無 WebGPU 才降級 WASM q8
-    expectedBytes: 285 * 1024 * 1024,
-    expectedWebgpuBytes: 285 * 1024 * 1024,
+    expectedBytes: 395 * 1024 * 1024,
+    expectedWebgpuBytes: 395 * 1024 * 1024,
     modelId: "solov-v1",
-    desc: "自製無審查超輕量模型：SmolLM2-360M 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。英文 coding 較穩，中文仍不穩定，產出程式碼請人工檢查。需 WebGPU。",
-    params: "360M",
+    desc: "自製無審查輕量模型：Qwen3-0.6B 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。中文與英文 coding 都比前代穩，產出程式碼仍請人工檢查。需 WebGPU，下載約 418 MB，記憶體壓力較大。",
+    params: "600M",
     webgpuOnly: true,
     webgpuDtype: "q4",
     wasmDtype: "q8",
     // iOS 的 WASM q8 初始化會卡死（實測 631 秒）：iOS 上只准走 WebGPU，
     // 偵測不到 WebGPU 就直接擋下，WebGPU 載入失敗也不自動降級回 WASM
     noWasmOnIOS: true,
-    sizeWebgpu: "約 304 MB",
-    sizeWasm: "約 304 MB",
+    sizeWebgpu: "約 418 MB",
+    sizeWasm: "約 418 MB",
     system:
       "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
   },
