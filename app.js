@@ -1828,6 +1828,12 @@ async function startGeneration(conv) {
     const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
     const seed = Math.floor(Math.random() * 1000000);
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true`;
+    const waitMs = Math.max(0, 46000 - (Date.now() - (state.lastImageAt || 0)));
+    if (waitMs > 0) {
+      state.streamEl.innerHTML = `免費生圖冷卻中，約 ${Math.ceil(waitMs / 1000)} 秒後自動生成…`;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+    state.lastImageAt = Date.now();
     state.streamEl.innerHTML = "Solovia 生成圖片中…（約 10–30 秒）";
     const img = new Image();
     img.onload = () => finishGeneration({ text: `![${prompt}](${url})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
