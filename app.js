@@ -33,7 +33,7 @@ const MODELS = [
     group: "Solix 專屬模型",
     isImage: true,
     modelId: "solovia-v1",
-    desc: "Solix 專屬生圖 AI：輸入描述即可生成圖片（512×512）。網站版經免費生圖服務生成，需聯網；英文描述效果較好。",
+    desc: "Solix 專屬生圖 AI（SD1.5 + 自訓 LoRA，模型公開於 Hugging Face C112a002/solovia-ai-v1）：輸入描述即可生成圖片（512×512）。網站版經免費生圖服務生成，需聯網；英文描述效果較好。",
     params: "生圖",
     sizeWebgpu: "免下載",
     sizeWasm: "免下載",
