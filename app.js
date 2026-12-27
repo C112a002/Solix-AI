@@ -360,7 +360,7 @@ function inlineMd(s) {
     return `\u0000C${idx}\u0000`;
   });
   return masked
-    .replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g,
+    .replace(/!\[([^\]]*)\]\(((?:https?:|data:image\/)[^)\s]+)\)/g,
       '<img src="$2" alt="$1" class="gen-image" loading="lazy">')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
