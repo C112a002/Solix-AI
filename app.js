@@ -1834,7 +1834,7 @@ async function startGeneration(conv) {
     const seed = Math.floor(Math.random() * 1000000);
     const backend = localStorage.getItem("solix-image-backend") || "pollinations";
     const endpoint = (localStorage.getItem("solix-image-endpoint") || "").trim();
-    let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true`;
+    let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true&model=flux&enhance=true`;
     if (backend === "custom") {
       if (!endpoint) {
         finishGeneration({ text: "", error: true, errorMessage: "尚未設定自訂生圖端點：到設定「生成」區填入你自己 Solovia 服務的網址，或切回 Pollinations。" });
