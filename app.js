@@ -46,10 +46,24 @@ const MODELS = [
     group: "Solix 專屬模型",
     isMusic: true,
     modelId: "solo-v1",
-    desc: "Solix 專屬音樂生成 AI：輸入描述（風格、情緒、樂器）即可生成音樂，在裝置端即時合成，免下載、免聯網。",
+    desc: "Solix 專屬音樂生成 AI（免下載版）：輸入描述即可生成音樂，裝置端即時合成，免下載、免聯網，可調 8–180 秒。",
     params: "音樂",
     sizeWebgpu: "免下載",
     sizeWasm: "免下載",
+    system: "",
+  },
+  {
+    id: "solo-v2",
+    name: "Solo AI v2 獨奏 AI",
+    tag: "無審查",
+    group: "Solix 專屬模型",
+    isMusic: true,
+    isHybrid: true,
+    modelId: "solo-v2",
+    desc: "Solix 專屬音樂生成 AI（混合版）：合成打底 + MusicGen 裝置端潤色，音色更真實。首次需下載約 660 MB，生成較久，約 8–20 秒。",
+    params: "音樂",
+    sizeWebgpu: "約 660 MB",
+    sizeWasm: "約 660 MB",
     system: "",
   },
   {
@@ -1907,25 +1921,42 @@ let musicgenPipe = null;
 async function hybridMusic(prompt, synthWav) {
   const { pipeline } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0");
   if (!musicgenPipe) {
-    const hasGpu = !!navigator.gpu;
+    // 官方已知可用設定：encodec_decode 必須 fp32（q8 會讓音訊破損）；
+    // MusicGen 無可靠 WebGPU 路徑，固定 WASM。首次下載約 660 MB。
     musicgenPipe = await pipeline("text-to-audio", "Xenova/musicgen-small", {
-      dtype: "q8", device: hasGpu ? "webgpu" : "wasm",
+      dtype: { text_encoder: "q8", decoder_model_merged: "q8", encodec_decode: "fp32" },
+      device: "wasm",
+      progress_callback: (e) => {
+        if (e && e.status === "progress" && e.total && state.streamEl) {
+          state.streamEl.innerHTML = `混合模式：下載 MusicGen 中 ${Math.round((e.loaded / e.total) * 100)}%（首次約 660 MB）…`;
+        }
+      },
     });
   }
-  const clean = prompt.replace(/混合|musicgen/gi, "").trim() || "calm piano music";
-  const out = await musicgenPipe(clean, { max_new_tokens: 750, do_sample: true, guidance_scale: 3 });
+  // MusicGen 以英文描述訓練：去掉觸發詞與秒數，常見中文風格詞轉英文
+  const zh2en = [["平靜","calm"],["放鬆","relaxing"],["鋼琴","piano"],["吉他","guitar"],["弦樂","strings"],["搖滾","rock"],["電音","electronic dance"],["爵士","jazz"],["古典","classical"],["悲傷","sad"],["熱血","energetic"],["夜晚","night"],["雨","rain"],["lofi","lo-fi"]];
+  let clean = prompt.replace(/混合|musicgen/gi, "").replace(/\d{1,3}\s*(秒|s\b|sec)/gi, "");
+  for (const [zh, en] of zh2en) clean = clean.split(zh).join(" " + en + " ");
+  clean = clean.replace(/[^\x00-\x7F]+/g, " ").replace(/\s+/g, " ").trim() || "calm piano music";
+  // 50 tokens ≈ 1 秒；混合模式上限 20 秒（WASM 生成慢），未指定預設 15 秒
+  const secMatch = prompt.match(/(\d{1,3})\s*(秒|s\b|sec)/i);
+  const wantSec = secMatch ? Math.max(8, Math.min(20, parseInt(secMatch[1], 10))) : 15;
+  if (state.streamEl) state.streamEl.innerHTML = `混合模式：MusicGen 生成中（約 ${wantSec} 秒，裝置端運算較久，請勿關閉頁面）…`;
+  const out = await musicgenPipe(clean, { max_new_tokens: wantSec * 50, do_sample: true, guidance_scale: 3 });
   const sr = out.sampling_rate, neural = out.audio;
   const synthBuf = await new OfflineAudioContext(2, 44100, 44100).decodeAudioData(await synthWav.arrayBuffer());
   const seconds = neural.length / sr;
   const ctx = new OfflineAudioContext(2, Math.ceil(44100 * seconds), 44100);
   const nBuf = ctx.createBuffer(1, neural.length, sr);
   nBuf.copyToChannel(neural, 0);
+  const comp = ctx.createDynamicsCompressor();
+  comp.connect(ctx.destination);
   const nSrc = ctx.createBufferSource(); nSrc.buffer = nBuf;
-  const nGain = ctx.createGain(); nGain.gain.value = 0.9;
-  nSrc.connect(nGain); nGain.connect(ctx.destination); nSrc.start();
+  const nGain = ctx.createGain(); nGain.gain.value = 0.85;
+  nSrc.connect(nGain); nGain.connect(comp); nSrc.start();
   const sSrc = ctx.createBufferSource(); sSrc.buffer = synthBuf;
-  const sGain = ctx.createGain(); sGain.gain.value = 0.35;
-  sSrc.connect(sGain); sGain.connect(ctx.destination); sSrc.start();
+  const sGain = ctx.createGain(); sGain.gain.value = 0.22;
+  sSrc.connect(sGain); sGain.connect(comp); sSrc.start();
   const rendered = await ctx.startRendering();
   const ch0 = rendered.getChannelData(0), ch1 = rendered.getChannelData(1);
   const buf = new ArrayBuffer(44 + ch0.length*4), v = new DataView(buf);
@@ -2014,16 +2045,22 @@ async function startGeneration(conv) {
     state.streamEl.innerHTML = "Solo 生成音樂中…";
     try {
       let wav = await synthesizeMusicWav(prompt);
-      if (/混合|musicgen/i.test(prompt)) {
-        state.streamEl.innerHTML = "混合模式：載入 MusicGen 模型潤色中（首次需下載約 600 MB，生成較久）…";
-        wav = await hybridMusic(prompt, wav);
+      let hybridNote = "";
+      if (model.isHybrid || /混合|musicgen/i.test(prompt)) {
+        state.streamEl.innerHTML = "混合模式：載入 MusicGen 模型潤色中（首次需下載約 660 MB，生成較久）…";
+        try {
+          wav = await hybridMusic(prompt, wav);
+        } catch (e) {
+          musicgenPipe = null; // 失敗的 session 不重用，下次重新載入
+          hybridNote = `\n\n（混合模式失敗，已改給合成版：${e.message}）`;
+        }
       }
       const dataUrl = await new Promise((resolve) => {
         const r = new FileReader();
         r.onload = () => resolve(r.result);
         r.readAsDataURL(wav);
       });
-      finishGeneration({ text: `🎵 ${prompt}\n\n[audio](${dataUrl})`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+      finishGeneration({ text: `🎵 ${prompt}\n\n[audio](${dataUrl})${hybridNote}`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
     } catch (e) {
       finishGeneration({ text: "", error: true, errorMessage: "音樂生成失敗：" + e.message });
     }
