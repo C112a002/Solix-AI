@@ -344,6 +344,7 @@ const activeConv = () => state.conversations.find((c) => c.id === state.activeId
 
 function plannedBackend(model) {
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
+  if (model.isHybrid) return { device: "music", dtype: "music", size: "約 660 MB", label: "音樂 · 混合版（首次下載約 660 MB）" };
   if (model.isMusic) return { device: "music", dtype: "music", size: "免下載", label: "音樂 · 裝置端合成" };
   if (model.isImage) return { device: "image", dtype: "image", size: "免下載", label: "生圖 · 需聯網" };
   if (model.wasmOnly) {
@@ -1566,7 +1567,7 @@ function loadSelectedModel() {
     state.loadedDevice = "music";
     state.loadedDtype = "music";
     updateModelUI();
-    toast("Solo AI 已就緒，輸入描述即可生成音樂");
+    toast(model.isHybrid ? "Solo AI v2 已就緒，首次生成需下載約 660 MB" : "Solo AI 已就緒，輸入描述即可生成音樂");
     if (state.pendingSend) {
       const pending = state.pendingSend;
       state.pendingSend = null;
