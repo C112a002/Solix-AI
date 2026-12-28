@@ -1901,6 +1901,46 @@ async function synthesizeMusicWav(prompt) {
   return new Blob([buf], { type: "audio/wav" });
 }
 
+
+/* Solo 混合模式：合成打底 + MusicGen-small 裝置端潤色混音 */
+let musicgenPipe = null;
+async function hybridMusic(prompt, synthWav) {
+  const { pipeline } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0");
+  if (!musicgenPipe) {
+    const hasGpu = !!navigator.gpu;
+    musicgenPipe = await pipeline("text-to-audio", "Xenova/musicgen-small", {
+      dtype: "q8", device: hasGpu ? "webgpu" : "wasm",
+    });
+  }
+  const clean = prompt.replace(/混合|musicgen/gi, "").trim() || "calm piano music";
+  const out = await musicgenPipe(clean, { max_new_tokens: 750, do_sample: true, guidance_scale: 3 });
+  const sr = out.sampling_rate, neural = out.audio;
+  const synthBuf = await new OfflineAudioContext(2, 44100, 44100).decodeAudioData(await synthWav.arrayBuffer());
+  const seconds = neural.length / sr;
+  const ctx = new OfflineAudioContext(2, Math.ceil(44100 * seconds), 44100);
+  const nBuf = ctx.createBuffer(1, neural.length, sr);
+  nBuf.copyToChannel(neural, 0);
+  const nSrc = ctx.createBufferSource(); nSrc.buffer = nBuf;
+  const nGain = ctx.createGain(); nGain.gain.value = 0.9;
+  nSrc.connect(nGain); nGain.connect(ctx.destination); nSrc.start();
+  const sSrc = ctx.createBufferSource(); sSrc.buffer = synthBuf;
+  const sGain = ctx.createGain(); sGain.gain.value = 0.35;
+  sSrc.connect(sGain); sGain.connect(ctx.destination); sSrc.start();
+  const rendered = await ctx.startRendering();
+  const ch0 = rendered.getChannelData(0), ch1 = rendered.getChannelData(1);
+  const buf = new ArrayBuffer(44 + ch0.length*4), v = new DataView(buf);
+  const wstr = (o,s2) => { for (let i=0;i<s2.length;i++) v.setUint8(o+i, s2.charCodeAt(i)); };
+  wstr(0,"RIFF"); v.setUint32(4, 36+ch0.length*4, true); wstr(8,"WAVEfmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,2,true);
+  v.setUint32(24,44100,true); v.setUint32(28,44100*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
+  wstr(36,"data"); v.setUint32(40, ch0.length*4, true);
+  for (let i=0;i<ch0.length;i++) {
+    v.setInt16(44+i*4, Math.max(-1,Math.min(1,ch0[i]))*32767, true);
+    v.setInt16(46+i*4, Math.max(-1,Math.min(1,ch1[i]))*32767, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   let system = custom || model.system;
@@ -1973,7 +2013,11 @@ async function startGeneration(conv) {
     const prompt = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
     state.streamEl.innerHTML = "Solo 生成音樂中…";
     try {
-      const wav = await synthesizeMusicWav(prompt);
+      let wav = await synthesizeMusicWav(prompt);
+      if (/混合|musicgen/i.test(prompt)) {
+        state.streamEl.innerHTML = "混合模式：載入 MusicGen 模型潤色中（首次需下載約 600 MB，生成較久）…";
+        wav = await hybridMusic(prompt, wav);
+      }
       const dataUrl = await new Promise((resolve) => {
         const r = new FileReader();
         r.onload = () => resolve(r.result);
