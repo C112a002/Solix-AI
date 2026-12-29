@@ -935,10 +935,33 @@ function modelStatus() {
   }
   if (state.loading) return { dot: "dot-loading", text: `${model.name} 載入中…` };
   if (state.loadedId === model.id) {
+    // 音樂／生圖沒有 WebGPU/WASM 後端，用專屬就緒文案，不要套聊天模型的字樣
+    if (model.isMusic) {
+      return {
+        dot: "dot-ready",
+        text: model.isHybrid
+          ? `${model.name} · 已就緒（混合版，首次生成需下載約 660 MB）`
+          : `${model.name} · 已就緒（免下載，可直接生成音樂）`,
+      };
+    }
+    if (model.isImage) {
+      return { dot: "dot-ready", text: `${model.name} · 已就緒（免下載，需聯網）` };
+    }
     return {
       dot: "dot-ready",
       text: `${model.name} · ${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} 已就緒`,
     };
+  }
+  if (model.isMusic) {
+    return {
+      dot: "dot-wait",
+      text: model.isHybrid
+        ? `${model.name}（混合版，尚未載入）`
+        : `${model.name}（免下載，尚未載入）`,
+    };
+  }
+  if (model.isImage) {
+    return { dot: "dot-wait", text: `${model.name}（免下載，尚未載入）` };
   }
   return { dot: "dot-wait", text: `${model.name}（尚未載入）` };
 }
@@ -964,8 +987,16 @@ function updateModelUI() {
       ? `正在載入 ${model.name}…`
       : `${model.name} 尚未載入`;
     if (!state.loading) {
+      // 音樂 v1／生圖免下載、音樂 v2 下載發生在首次生成，不要套用需下載模型的文案
+      const bannerSub = model.isMusic
+        ? model.isHybrid
+          ? "混合版 · 首次生成需下載約 660 MB，之後快取可離線使用"
+          : "免下載 · 裝置端即時合成，載入後可直接生成音樂"
+        : model.isImage
+          ? "免下載 · 需聯網生成圖片"
+          : `${plan.label} · 第一次需下載 ${plan.size}，之後快取可離線使用`;
       els.loadBannerSub.textContent =
-        `${plan.label} · 第一次需下載 ${plan.size}，之後快取可離線使用` +
+        bannerSub +
         (state.pendingSend ? " · 載入後會自動送出你的訊息" : "");
       els.loadProgressBar.style.width = "0%";
     }
@@ -1041,8 +1072,14 @@ function renderModelOptions() {
         : `${model.params} 參數 · ${lockReason}`
       : model.isApi
         ? "免下載 · 直接連線你自己的 API"
-        : `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
-          (loaded ? " · 已載入" : "");
+        : model.isMusic
+          ? (model.isHybrid
+              ? "音樂 · 混合版 · 首次生成下載約 660 MB"
+              : "音樂 · 免下載 · 裝置端合成") + (loaded ? " · 已就緒" : "")
+          : model.isImage
+            ? "生圖 · 免下載 · 需聯網" + (loaded ? " · 已就緒" : "")
+            : `${model.params} 參數 · 下載 ${plan.size} · ${plan.label}` +
+              (loaded ? " · 已載入" : "");
     btn.addEventListener("click", () => selectModel(model.id));
     els.modelOptions.appendChild(btn);
   }
@@ -1055,9 +1092,21 @@ function renderModelOptions() {
         ? model.unconfigured
           ? "尚未設定 API：點「自備 API」前往設定填入你的金鑰。"
           : `${model.name} 透過自備 API 連線，免下載，可以直接聊天。`
-        : state.loadedId === model.id
-          ? `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}），可以直接聊天。`
-          : `將以 ${plan.label} 載入，下載 ${plan.size}。第一次建議使用 Wi-Fi。`;
+        : model.isMusic
+          ? state.loadedId === model.id
+            ? model.isHybrid
+              ? `${model.name} 已就緒（混合版，首次生成需下載約 660 MB），輸入描述即可生成音樂。`
+              : `${model.name} 已就緒（免下載），可以直接生成音樂。`
+            : model.isHybrid
+              ? `${model.name} 為混合版，首次生成需下載約 660 MB。第一次建議使用 Wi-Fi。`
+              : `${model.name} 免下載，點「載入模型」後即可直接生成音樂。`
+          : model.isImage
+            ? state.loadedId === model.id
+              ? `${model.name} 已就緒（免下載，需聯網），輸入描述即可生圖。`
+              : `${model.name} 免下載、需聯網，點「載入模型」後即可生圖。`
+            : state.loadedId === model.id
+              ? `${model.name} 已載入（${state.loadedDevice === "webgpu" ? "WebGPU" : "WASM"} · ${state.loadedDtype}），可以直接聊天。`
+              : `將以 ${plan.label} 載入，下載 ${plan.size}。第一次建議使用 Wi-Fi。`;
   }
 }
 
@@ -1567,7 +1616,7 @@ function loadSelectedModel() {
     state.loadedDevice = "music";
     state.loadedDtype = "music";
     updateModelUI();
-    toast(model.isHybrid ? "Solo AI v2 已就緒，首次生成需下載約 660 MB" : "Solo AI 已就緒，輸入描述即可生成音樂");
+    toast(model.isHybrid ? "Solo AI v2 已就緒，首次生成需下載約 660 MB" : "Solo AI v1 已就緒，免下載，輸入描述即可生成音樂");
     if (state.pendingSend) {
       const pending = state.pendingSend;
       state.pendingSend = null;
@@ -1924,13 +1973,35 @@ async function hybridMusic(prompt, synthWav) {
   if (!musicgenPipe) {
     // 官方已知可用設定：encodec_decode 必須 fp32（q8 會讓音訊破損）；
     // MusicGen 無可靠 WebGPU 路徑，固定 WASM。首次下載約 660 MB。
+    // 進度事件逐檔回報：以 e.file 為 key 彙總各檔 loaded/total 顯示總進度；
+    // 分母取已知總量與 500 MiB（約 660 MB 的保守下限）的較大者，
+    // 避免小檔先完成就跳 100%；新檔案加入時總量變大可能讓百分比暫時變小，
+    // 再取已顯示最大值避免倒退。total 未知（無 e.file／e.total）時退回單檔百分比。
+    const fileProgress = new Map();
+    let shownPct = 0;
     musicgenPipe = await pipeline("text-to-audio", "Xenova/musicgen-small", {
       dtype: { text_encoder: "q8", decoder_model_merged: "q8", encodec_decode: "fp32" },
       device: "wasm",
       progress_callback: (e) => {
-        if (e && e.status === "progress" && e.total && state.streamEl) {
-          state.streamEl.innerHTML = `混合模式：下載 MusicGen 中 ${Math.round((e.loaded / e.total) * 100)}%（首次約 660 MB）…`;
+        if (!e || e.status !== "progress" || !state.streamEl) return;
+        if (e.file && e.total) {
+          fileProgress.set(e.file, { loaded: e.loaded || 0, total: e.total });
         }
+        let pct = null;
+        if (fileProgress.size) {
+          let loadedSum = 0;
+          let totalSum = 0;
+          for (const f of fileProgress.values()) {
+            loadedSum += f.loaded;
+            totalSum += f.total;
+          }
+          if (totalSum) pct = Math.round((loadedSum / Math.max(totalSum, 500 * 1024 * 1024)) * 100);
+        } else if (e.total) {
+          pct = Math.round(((e.loaded || 0) / e.total) * 100);
+        }
+        if (pct === null) return;
+        shownPct = Math.max(shownPct, Math.min(100, pct));
+        state.streamEl.innerHTML = `混合模式：下載 MusicGen 中 ${shownPct}%（首次約 660 MB）…`;
       },
     });
   }
@@ -2032,7 +2103,8 @@ async function startGeneration(conv) {
   state.webRetried = false;
   state.genConv = conv;
   const lastUser = [...conv.messages].reverse().find((m) => m.role === "user");
-  if (lastUser && navigator.onLine && els.webSearchInput.checked) {
+  // 音樂／生圖不使用聯網資料，跳過查詢（結果原本會被丟棄，還拖慢生成）
+  if (lastUser && navigator.onLine && els.webSearchInput.checked && !model?.isMusic && !model?.isImage) {
     state.streamEl.innerHTML = "聯網查詢中…";
     state.webContext = await fetchWebContext(lastUser.content || "");
     if (state.webContext) state.streamEl.innerHTML = "已取得網路資料，生成中…";
@@ -2047,7 +2119,8 @@ async function startGeneration(conv) {
     try {
       let wav = await synthesizeMusicWav(prompt);
       let hybridNote = "";
-      if (model.isHybrid || /混合|musicgen/i.test(prompt)) {
+      // 只看選的模型：v1 描述含「混合」也不下載 MusicGen
+      if (model.isHybrid) {
         state.streamEl.innerHTML = "混合模式：載入 MusicGen 模型潤色中（首次需下載約 660 MB，生成較久）…";
         try {
           wav = await hybridMusic(prompt, wav);
@@ -2254,8 +2327,11 @@ function autoResizeInput() {
 
 function updateSendButton() {
   const hasText = els.chatInput.value.trim().length > 0 || state.attachments.length > 0;
+  // 音樂／生圖生成無法中止（停止鈕只 abort API／worker），生成期間不顯示停止鈕
+  const genModel = state.selectedId === "api" ? null : modelById(state.loadedId);
+  const unstoppable = Boolean(state.generating && (genModel?.isMusic || genModel?.isImage));
   els.sendBtn.hidden = state.generating;
-  els.stopBtn.hidden = !state.generating;
+  els.stopBtn.hidden = !state.generating || unstoppable;
   els.sendBtn.disabled = !hasText || state.loading;
 }
 
@@ -2693,6 +2769,9 @@ function bindEvents() {
     }
   });
   els.stopBtn.addEventListener("click", () => {
+    // 音樂／生圖生成無法中止，不要顯示「正在停止生成…」假象
+    const genModel = state.selectedId === "api" ? null : modelById(state.loadedId);
+    if (state.generating && (genModel?.isMusic || genModel?.isImage)) return;
     if (state.apiAbort) {
       state.apiAbort.abort();
     } else {
