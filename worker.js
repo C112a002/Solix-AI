@@ -82,7 +82,7 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
     // 用標記快取確保只清一次，之後正常使用模型快取不用重下載。
     try {
       const meta = await caches.open("solix-meta");
-      const marker = new URL("./solov-shards-v4", self.location.href).href;
+      const marker = new URL("./solov-shards-v5", self.location.href).href;
       if (!(await meta.match(marker))) {
         for (const name of await caches.keys()) {
           if (!/transformers/i.test(name)) continue;
