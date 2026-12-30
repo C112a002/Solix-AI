@@ -1,0 +1,13 @@
+services:
+  solov-v2:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-m", "/models/solov-v2-q4_k_m.gguf", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "--api-key", "${API_KEY:-solov-change-me}"]
+    volumes:
+      - ./solov-v2-q4_k_m.gguf:/models/solov-v2-q4_k_m.gguf:ro
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --url http://solov-v2:8080
+    depends_on: [solov-v2]

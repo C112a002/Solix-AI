@@ -13,10 +13,36 @@ if [ ! -x llama.cpp/build/bin/llama-server ]; then
 fi
 ./llama.cpp/build/bin/llama-server -m solov-v2-q4_k_m.gguf --host 127.0.0.1 --port 8080 -c 4096 --api-key "$API_KEY" &
 sleep 5
-if command -v cloudflared >/dev/null; then
-  echo "把下面 https://xxxx.trycloudflare.com 位址填回 Solix 設定端點"
-  cloudflared tunnel --url http://localhost:8080
+if ! command -v cloudflared >/dev/null && [ ! -x ./cloudflared ]; then
+  OS=$(uname -s); ARCH=$(uname -m)
+  case "$OS-$ARCH" in
+    Darwin-arm64) CF=cloudflared-darwin-arm64.tgz ;;
+    Darwin-x86_64) CF=cloudflared-darwin-amd64.tgz ;;
+    Linux-x86_64) CF=cloudflared-linux-amd64 ;;
+    Linux-aarch64) CF=cloudflared-linux-arm64 ;;
+    *) CF="" ;;
+  esac
+  if [ -n "$CF" ]; then
+    echo "自動下載 cloudflared…"
+    curl -L "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF" -o cf-dl
+    if [[ "$CF" == *.tgz ]]; then tar xzf cf-dl; else mv cf-dl cloudflared; fi
+    chmod +x cloudflared 2>/dev/null || true
+  fi
+fi
+CFBIN=$(command -v cloudflared || echo ./cloudflared)
+if [ -x "$CFBIN" ]; then
+  echo "開啟免費 https 通道，位址出現後會自動打開 Solix 並填好端點…"
+  "$CFBIN" tunnel --url http://localhost:8080 2>&1 | while read -r line; do
+    echo "$line"
+    URL=$(echo "$line" | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | head -1)
+    if [ -n "$URL" ]; then
+      LINK="https://c112a002.github.io/Solix-AI/?solov_endpoint=$URL&solov_key=$API_KEY"
+      echo "端點：$URL"
+      echo "開啟這個連結會自動填好：$LINK"
+      (command -v open >/dev/null && open "$LINK") || (command -v xdg-open >/dev/null && xdg-open "$LINK") || true
+    fi
+  done
 else
-  echo "未安裝 cloudflared：到 https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/ 安裝後重跑；本機 API 已在 http://localhost:8080"
+  echo "cloudflared 下載失敗，本機 API 已在 http://localhost:8080"
   wait
 fi

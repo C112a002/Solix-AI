@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=62">
+  <link rel="stylesheet" href="./styles.css?v=63">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -274,6 +274,8 @@
           <div class="api-actions">
             <button id="solovGenKeyBtn" class="ghost-btn" type="button">建立 API key</button>
             <button id="solovCopyKeyBtn" class="ghost-btn" type="button">複製 API key</button>
+            <button id="solovTestBtn" class="ghost-btn" type="button">測試連線（狀態＋延遲）</button>
+            <p class="hint" id="solovConnStatus" role="status"></p>
             <a class="ghost-btn" href="https://huggingface.co/C112a002/solov-ai-v2/resolve/main/solov-v2-q4_k_m.gguf" download>下載 Solov AI v2 模型（GGUF 約 1.83 GiB）</a>
             <a class="ghost-btn" href="./solov-v2-server/start-solov-v2.sh" download>下載啟動腳本（macOS/Linux）</a>
             <a class="ghost-btn" href="./solov-v2-server/start-solov-v2.bat" download>下載啟動腳本（Windows）</a>
@@ -400,9 +402,30 @@
         </section>
 
         <section>
+          <h3>Solo AI 音樂參數</h3>
+          <label class="field"><span>節奏速度 <output id="soloTempoOut">100%</output></span>
+            <input id="soloTempoInput" type="range" min="60" max="150" value="100"></label>
+          <label class="field"><span>預設長度 <output id="soloLenOut">30 秒</output></span>
+            <input id="soloLenInput" type="range" min="8" max="180" step="2" value="30"></label>
+          <label class="field"><span>主旋律音色</span>
+            <select id="soloTimbreInput"><option value="auto">自動（每首隨機）</option><option value="triangle">鋼琴</option><option value="sine">柔和正弦</option><option value="square">電玩方波</option><option value="sawtooth">鋸齒合成</option></select></label>
+        </section>
+        <section>
+          <h3>本機文件庫（RAG）</h3>
+          <p class="hint">上傳文字文件存在這台裝置（IndexedDB），提問時自動找相關段落塞進提示，不上雲端。</p>
+          <div class="data-actions">
+            <button id="ragImportBtn" class="ghost-btn" type="button">上傳文件到本機庫</button>
+            <button id="ragClearBtn" class="ghost-btn danger" type="button">清空文件庫</button>
+          </div>
+          <input id="ragFileInput" type="file" multiple accept=".txt,.md,.json,.csv,.log" hidden>
+          <p class="hint" id="ragStatus"></p>
+        </section>
+        <section>
           <h3>資料</h3>
           <div class="data-actions">
             <button id="exportAllBtn" class="ghost-btn" type="button">匯出全部對話（JSON）</button>
+            <button id="copyMdBtn" class="ghost-btn" type="button">複製目前對話（Markdown）</button>
+            <button id="exportHtmlBtn" class="ghost-btn" type="button">匯出目前對話（HTML 快照）</button>
             <button id="importBtn" class="ghost-btn" type="button">匯入對話（JSON）</button>
             <button id="clearAllBtn" class="ghost-btn danger" type="button">刪除全部對話</button>
           </div>
@@ -427,7 +450,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=62"></script>
+  <script type="module" src="./app.js?v=63"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>

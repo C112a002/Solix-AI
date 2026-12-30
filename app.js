@@ -277,7 +277,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "solovGenKeyBtn", "solovCopyKeyBtn",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "solovGenKeyBtn", "solovCopyKeyBtn", "solovTestBtn", "solovConnStatus", "soloTempoInput", "soloTempoOut", "soloLenInput", "soloLenOut", "soloTimbreInput", "ragImportBtn", "ragClearBtn", "ragFileInput", "ragStatus", "copyMdBtn", "exportHtmlBtn",
   "systemPromptInput", "skillList", "skillImportBtn", "skillFromReplyBtn", "skillFileInput", "skillMakeInput", "skillMakeBtn", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -1265,6 +1265,8 @@ async function detectDevice() {
   }
   state.recommendedId = recommended;
   els.recommendText.textContent = reason;
+  const wsub = document.querySelector(".welcome-sub");
+  if (wsub && !localStorage.getItem("solix-model")) wsub.textContent = "首次使用建議：" + reason + " 模型下載一次後快取，第二次開啟更快；下載中斷可重新點載入續傳。";
 
   const saved = localStorage.getItem("solix-model");
   const savedModel = modelById(saved);
@@ -1825,6 +1827,7 @@ function onWorkerMessage(event) {
 }
 
 function onWorkerError(message, phase) {
+  message = String(message || "") + "。建議：改選更小的模型（例如 SmolLM2-360M），或到瀏覽器設定清除本站快取後重試；手機請確認有 WebGPU，WASM 路徑在 Safari 可能卡住。";
   clearInterval(state.initTimer);
   state.initTimer = null;
   const wasLoading = state.loading;
@@ -1941,7 +1944,8 @@ async function synthesizeMusicWav(prompt) {
   const fast = /快|搖滾|電音|rock|edm|dance|熱血/.test(prompt);
   const calm = /平靜|放鬆|calm|lofi|lo-fi|睡|冥想/.test(prompt);
   const secMatch = prompt.match(/(\d{1,3})\s*(秒|s\b|sec)/i);
-  const seconds = Math.max(8, Math.min(180, secMatch ? parseInt(secMatch[1], 10) : 30));
+  const soloCfg = JSON.parse(localStorage.getItem("solix-solo") || "{}");
+  const seconds = Math.max(8, Math.min(180, secMatch ? parseInt(secMatch[1], 10) : (soloCfg.len || 30)));
   // 風格：關鍵字優先，否則隨機挑一種，避免每首同一個樣子
   const styles = ["pop","ballad","jazz","waltz","lofi","ambient","rock","chip"];
   let style = /爵士|jazz/.test(prompt) ? "jazz" : /華爾滋|waltz|三拍/.test(prompt) ? "waltz"
@@ -1951,7 +1955,7 @@ async function synthesizeMusicWav(prompt) {
   const beatsPerBar = style === "waltz" ? 3 : 4;
   const swing = style === "jazz" ? 0.16 : style === "lofi" ? 0.1 : 0;
   const bpmBase = {pop:104,ballad:76,jazz:118,waltz:132,lofi:78,ambient:64,rock:140,chip:128}[style];
-  const bpm = Math.round((fast ? bpmBase+18 : calm ? bpmBase-10 : bpmBase) * (0.92 + Math.random()*0.16));
+  const bpm = Math.round((fast ? bpmBase+18 : calm ? bpmBase-10 : bpmBase) * (0.92 + Math.random()*0.16) * ((soloCfg.tempo || 100) / 100));
   const beat = 60 / bpm, barDur = beatsPerBar * beat;
   const bars = Math.max(4, Math.round(seconds / barDur));
   const total = bars * barDur + 2;
@@ -2019,7 +2023,7 @@ async function synthesizeMusicWav(prompt) {
   const progressions = progSets[Math.floor(rand()*progSets.length)];
   const arpPattern = Math.floor(rand()*4); // 0 上行 1 下行 2 上下 3 跳躍
   const drumPattern = Math.floor(rand()*3);
-  const leadType = ["triangle","sine","square","sawtooth"][Math.floor(rand()* (style==="chip"?2:4))];
+  const leadType = soloCfg.timbre && soloCfg.timbre !== "auto" ? soloCfg.timbre : ["triangle","sine","square","sawtooth"][Math.floor(rand()* (style==="chip"?2:4))];
   let degree = 7;
   for (let bar = 0; bar < bars; bar++) {
     const bt = bar * barDur, chord = progressions[bar % 4];
@@ -2156,6 +2160,29 @@ async function hybridMusic(prompt, synthWav) {
   return new Blob([buf], { type: "audio/wav" });
 }
 
+let ragDocs = [];
+function ragDb() { return new Promise((res, rej) => { const r = indexedDB.open("solix-rag", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("docs", { autoIncrement: true });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function ragPut(doc) { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").add(doc); tx.oncomplete = res; }); }
+async function ragClear() { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").clear(); tx.oncomplete = res; }); }
+async function loadRagDocs() { try { const db = await ragDb();
+  ragDocs = await new Promise((res) => { const out = []; const cur = db.transaction("docs").objectStore("docs").openCursor();
+    cur.onsuccess = () => { const c = cur.result; if (c) { out.push(c.value); c.continue(); } else res(out); }; cur.onerror = () => res(out); });
+  if (els.ragStatus) els.ragStatus.textContent = ragDocs.length ? `本機庫有 ${ragDocs.length} 份文件，提問時自動檢索。` : "本機庫目前是空的。";
+} catch { ragDocs = []; } }
+function ragContext(query) {
+  if (!ragDocs.length || !query) return "";
+  const terms = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2))];
+  if (!terms.length) return "";
+  const scored = [];
+  for (const d of ragDocs) for (let i = 0; i < d.text.length; i += 600) {
+    const chunk = d.text.slice(i, i + 900); const low = chunk.toLowerCase();
+    const score = terms.reduce((s, t) => s + (low.includes(t) ? 1 : 0), 0);
+    if (score) scored.push({ score, name: d.name, chunk });
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, 3).map((s) => `【${s.name}】${s.chunk}`).join("\n\n").slice(0, 1800);
+}
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
   let system = custom || model.system;
@@ -2165,6 +2192,9 @@ function buildPromptMessages(conv, model) {
     system += "\n\n以下是已啟用的技能，依技能說明做事：\n" +
       activeSkills.map((sk) => `【技能：${sk.name}】\n${sk.body.slice(0, 3000)}`).join("\n\n");
   }
+  const lastQ = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
+  const rag = isSolovModel ? "" : ragContext(lastQ);
+  if (rag) system += `\n\n以下是使用者本機文件庫檢索到的相關段落，回答時優先依據：\n${rag}`;
   if (state.webContext && !isSolovModel) {
     system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
   }
@@ -2257,7 +2287,8 @@ async function startGeneration(conv) {
     const seed = Math.floor(Math.random() * 1000000);
     const backend = localStorage.getItem("solix-image-backend") || "pollinations";
     const endpoint = (localStorage.getItem("solix-image-endpoint") || "").trim();
-    let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&seed=${seed}&nologo=true&model=flux&enhance=true`;
+    const enhanced = prompt + ", detailed, high quality, sharp focus";
+    let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=512&height=512&seed=${seed}&nologo=true&model=flux&enhance=true`;
     if (backend === "custom") {
       if (!endpoint) {
         finishGeneration({ text: "", error: true, errorMessage: "尚未設定自訂生圖端點：到設定「生成」區填入你自己 Solovia 服務的網址，或切回 Pollinations。" });
@@ -2279,9 +2310,7 @@ async function startGeneration(conv) {
       state.streamEl.innerHTML = attempt
         ? "剛才碰到免費額度限制，冷卻後自動重生中…"
         : "Solovia 生成圖片中…（約 10–30 秒）";
-      const tryUrl = attempt
-        ? url.replace(/seed=\d+/, "seed=" + Math.floor(Math.random() * 1000000))
-        : url;
+      const tryUrl = attempt === 0 ? url : url.replace(/seed=\d+/, "seed=" + Math.floor(Math.random() * 1000000)).replace("model=flux", attempt % 2 ? "model=turbo" : "model=flux");
       try {
         const resp = await fetch(tryUrl, { cache: "no-store" });
         const ctype = resp.headers.get("content-type") || "";
@@ -3039,6 +3068,42 @@ function bindEvents() {
     try { await navigator.clipboard.writeText(els.solovApiKeyInput.value); toast("API key 已複製"); }
     catch { toast("複製失敗，請手動選取複製"); }
   });
+  els.solovTestBtn.addEventListener("click", async () => {
+    const c = solovServerConfig();
+    if (!c.endpoint) { els.solovConnStatus.textContent = "尚未填端點：先在電腦跑啟動腳本，把 tunnel 位址填到上面。"; return; }
+    els.solovConnStatus.textContent = "連線測試中…";
+    const t0 = performance.now();
+    try {
+      const base = c.endpoint.replace(/\/$/, "").replace(/\/v1(\/chat\/completions)?$/, "");
+      const res = await fetch(base + "/v1/models", { headers: c.apiKey ? { Authorization: "Bearer " + c.apiKey } : {} });
+      const ms = Math.round(performance.now() - t0);
+      els.solovConnStatus.textContent = res.ok ? `連線成功，延遲約 ${ms} ms，可以選 Solov AI v2 聊天了。`
+        : `伺服器有回應但狀態 ${res.status}（延遲 ${ms} ms）：多半是 API key 不一致，確認網站與啟動指令同一把。`;
+    } catch { els.solovConnStatus.textContent = "連不上：確認電腦腳本還在跑、tunnel 位址沒過期（重啟腳本會換新位址）。"; }
+  });
+  const saveSolo = () => { localStorage.setItem("solix-solo", JSON.stringify({ tempo: +els.soloTempoInput.value, len: +els.soloLenInput.value, timbre: els.soloTimbreInput.value }));
+    els.soloTempoOut.textContent = els.soloTempoInput.value + "%"; els.soloLenOut.textContent = els.soloLenInput.value + " 秒"; };
+  [els.soloTempoInput, els.soloLenInput, els.soloTimbreInput].forEach((el) => el.addEventListener("input", saveSolo));
+  els.ragImportBtn.addEventListener("click", () => els.ragFileInput.click());
+  els.ragFileInput.addEventListener("change", async () => {
+    for (const f of [...els.ragFileInput.files].slice(0, 20)) {
+      const text = (await f.text()).slice(0, 200000);
+      await ragPut({ name: f.name, text, ts: Date.now() });
+    }
+    els.ragFileInput.value = ""; await loadRagDocs(); toast("文件已存入本機庫");
+  });
+  els.ragClearBtn.addEventListener("click", async () => { await ragClear(); await loadRagDocs(); toast("本機文件庫已清空"); });
+  els.copyMdBtn.addEventListener("click", async () => {
+    const conv = activeConv(); if (!conv) return;
+    const md = conv.messages.map((m) => `## ${m.role === "user" ? "你" : "Solix AI"}\n\n${cleanDisplayText(m)}`).join("\n\n");
+    try { await navigator.clipboard.writeText(md); toast("已複製 Markdown，可貼到任何地方分享"); } catch { toast("複製失敗"); }
+  });
+  els.exportHtmlBtn.addEventListener("click", () => {
+    const conv = activeConv(); if (!conv) return;
+    const body = conv.messages.map((m) => `<h2>${m.role === "user" ? "你" : "Solix AI"}</h2><div>${escapeHtml(cleanDisplayText(m)).replace(/\n/g, "<br>")}</div>`).join("");
+    const blob = new Blob([`<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><title>${escapeHtml(conv.title || "Solix 對話")}</title><body style="font-family:system-ui;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.7">${body}</body></html>`], { type: "text/html" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "solix-chat.html"; a.click();
+  });
   els.googleClientSaveBtn.addEventListener("click", () => {
     const id = els.googleClientId.value.trim();
     if (id && !id.endsWith(".apps.googleusercontent.com")) {
@@ -3242,7 +3307,14 @@ function restoreSettings() {
   els.webSearchInput.checked = localStorage.getItem("solix-web-search") !== "0";
   els.imageBackendInput.value = localStorage.getItem("solix-image-backend") || "pollinations";
   els.imageEndpointInput.value = localStorage.getItem("solix-image-endpoint") || "";
-  { const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || ""; }
+  { const q = new URLSearchParams(location.search);
+    if (q.get("solov_endpoint")) localStorage.setItem("solix-solov-server", JSON.stringify({ endpoint: q.get("solov_endpoint"), apiKey: q.get("solov_key") || solovServerConfig().apiKey || "" }));
+    const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || "";
+    if (q.get("solov_endpoint")) toast("已自動填入 Solov AI v2 伺服器端點"); }
+  { const s = JSON.parse(localStorage.getItem("solix-solo") || "{}");
+    els.soloTempoInput.value = s.tempo || 100; els.soloLenInput.value = s.len || 30; els.soloTimbreInput.value = s.timbre || "auto";
+    els.soloTempoOut.textContent = els.soloTempoInput.value + "%"; els.soloLenOut.textContent = els.soloLenInput.value + " 秒"; }
+  loadRagDocs();
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
   syncPromptPresetActive();
 }
