@@ -709,3 +709,45 @@ button:active,.icon-btn:active,.ghost-btn:active,.primary-btn:active,.new-chat-b
   .msg,.welcome,.welcome-icon,.popover,.modal,.modal-backdrop,.typing-dot{animation:none}
   button,.preset-chip,.composer,.sidebar,.model-option,.menu-item,.conv-item{transition:none}
 }
+
+/* ===== 明顯版視覺（v57）：環境漸層光暈、漸層標題、半透明玻璃輸入框 ===== */
+body{
+  background:
+    radial-gradient(900px 520px at 85% -10%, rgba(13,148,136,.20), transparent 60%),
+    radial-gradient(800px 480px at -10% 110%, rgba(99,102,241,.18), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}
+[data-theme="dark"] body{
+  background:
+    radial-gradient(900px 520px at 85% -10%, rgba(45,212,191,.16), transparent 60%),
+    radial-gradient(800px 480px at -10% 110%, rgba(129,140,248,.16), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}
+.welcome h1{
+  background:linear-gradient(92deg,#0d9488,#6366f1 55%,#d946ef);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.welcome-icon{box-shadow:0 12px 36px rgba(13,148,136,.35);border-radius:16px}
+.suggestion{
+  background:linear-gradient(var(--surface),var(--surface)) padding-box,
+             linear-gradient(120deg,rgba(13,148,136,.55),rgba(99,102,241,.55)) border-box;
+  border:1px solid transparent;border-radius:14px;
+  transition:transform .25s var(--spring),box-shadow .25s ease;
+}
+.suggestion:active{transform:scale(.97)}
+.composer{
+  background:color-mix(in srgb, var(--surface) 72%, transparent);
+  border:1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border-radius:22px;
+}
+.msg-user .msg-content{
+  background:linear-gradient(120deg,rgba(13,148,136,.20),rgba(99,102,241,.20));
+  border:1px solid rgba(13,148,136,.28);
+}
+.new-chat-btn{
+  background:linear-gradient(120deg,#0d9488,#6366f1);color:#fff;border:none;
+  box-shadow:0 6px 20px rgba(13,148,136,.35);
+}
+.model-tag{background:linear-gradient(120deg,rgba(13,148,136,.18),rgba(217,70,239,.18))}
