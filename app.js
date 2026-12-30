@@ -1152,7 +1152,9 @@ function renderModelOptions() {
   const model = modelById(state.selectedId);
   if (model) {
     const plan = plannedBackend(model);
-    els.modelMenuStatus.textContent = state.loading
+    els.modelMenuStatus.textContent = state.loadError
+      ? state.loadError
+      : state.loading
       ? els.modelMenuStatus.textContent
       : model.isApi
         ? model.unconfigured
@@ -1190,6 +1192,7 @@ function selectModel(id) {
     return;
   }
   state.selectedId = id;
+  state.loadError = null;
   localStorage.setItem("solix-model", id);
   updateModelUI();
 }
@@ -1198,7 +1201,7 @@ function setLoadProgress(percent, text) {
   els.loadProgressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
   if (text) {
     els.loadBannerSub.textContent = text;
-    els.modelMenuStatus.textContent = text;
+    if (!state.loadError) els.modelMenuStatus.textContent = text;
   }
 }
 
@@ -1739,6 +1742,7 @@ function loadSelectedModel() {
   }
   if (state.loadedId === model.id) return;
   state.loading = true;
+  state.loadError = null;
   state.loadedId = null;
   setLoadProgress(0, navigator.onLine ? "準備下載模型…" : "目前離線，嘗試從快取載入…");
   updateModelUI();
@@ -1883,8 +1887,8 @@ function onWorkerError(message, phase) {
     toast("模型載入失敗，詳細原因顯示在模型選單");
     updateModelUI();
     // 必須在 updateModelUI 之後設定，否則會被選單狀態文字蓋掉
-    els.modelMenuStatus.textContent =
-      `載入失敗：${message}。常見原因：網路中斷、記憶體不足或量化格式不支援。`;
+    state.loadError = `載入失敗：${message}。常見原因：網路中斷、記憶體不足或量化格式不支援。`;
+    els.modelMenuStatus.textContent = state.loadError;
     openPopover(els.modelMenu);
     return;
   }
