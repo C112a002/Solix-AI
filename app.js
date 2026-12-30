@@ -1906,19 +1906,32 @@ async function fetchWebContext(query) {
 /* Solo AI v1: 裝置端程序化音樂合成 v2（多樂器、曲式、殘響、可調秒數） */
 async function synthesizeMusicWav(prompt) {
   let seed = 2166136261;
-  for (const ch of prompt) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
+  // 每次生成加隨機鹽：同一句描述也會產生不同的一首
+  for (const ch of prompt + "#" + Math.random() + "#" + Date.now()) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
   const rand = () => { seed = Math.imul(seed ^ (seed >>> 15), 2246822519); seed ^= seed >>> 13; return (seed >>> 0) / 4294967296; };
   const minor = /悲|傷|憂|dark|sad|minor|夜|雨/.test(prompt);
   const fast = /快|搖滾|電音|rock|edm|dance|熱血/.test(prompt);
   const calm = /平靜|放鬆|calm|lofi|lo-fi|睡|冥想/.test(prompt);
   const secMatch = prompt.match(/(\d{1,3})\s*(秒|s\b|sec)/i);
   const seconds = Math.max(8, Math.min(180, secMatch ? parseInt(secMatch[1], 10) : 30));
-  const bpm = fast ? 132 : calm ? 72 : 96;
-  const beat = 60 / bpm, barDur = 4 * beat;
+  // 風格：關鍵字優先，否則隨機挑一種，避免每首同一個樣子
+  const styles = ["pop","ballad","jazz","waltz","lofi","ambient","rock","chip"];
+  let style = /爵士|jazz/.test(prompt) ? "jazz" : /華爾滋|waltz|三拍/.test(prompt) ? "waltz"
+    : /lofi|lo-fi/.test(prompt) ? "lofi" : /氛圍|ambient|冥想|睡/.test(prompt) ? "ambient"
+    : /搖滾|rock|熱血/.test(prompt) ? "rock" : /電玩|8bit|chip|像素/.test(prompt) ? "chip"
+    : /抒情|ballad|鋼琴/.test(prompt) ? "ballad" : styles[Math.floor(Math.random()*styles.length)];
+  const beatsPerBar = style === "waltz" ? 3 : 4;
+  const swing = style === "jazz" ? 0.16 : style === "lofi" ? 0.1 : 0;
+  const bpmBase = {pop:104,ballad:76,jazz:118,waltz:132,lofi:78,ambient:64,rock:140,chip:128}[style];
+  const bpm = Math.round((fast ? bpmBase+18 : calm ? bpmBase-10 : bpmBase) * (0.92 + Math.random()*0.16));
+  const beat = 60 / bpm, barDur = beatsPerBar * beat;
   const bars = Math.max(4, Math.round(seconds / barDur));
   const total = bars * barDur + 2;
-  const scale = minor ? [0,2,3,5,7,8,10] : [0,2,4,5,7,9,11];
-  const root = 220 * Math.pow(2, Math.floor(rand()*5)/12);
+  const modes = minor
+    ? [[0,2,3,5,7,8,10],[0,2,3,5,7,9,10],[0,3,5,7,10]]
+    : [[0,2,4,5,7,9,11],[0,2,4,5,7,9,10],[0,2,4,7,9]];
+  const scale = modes[Math.floor(rand()*modes.length)];
+  const root = 196 * Math.pow(2, Math.floor(rand()*12)/12);
   const sr = 44100;
   const ctx = new OfflineAudioContext(2, Math.ceil(sr*total), sr);
   const master = ctx.createGain(); master.gain.value = 0.6;
@@ -1965,9 +1978,20 @@ async function synthesizeMusicWav(prompt) {
     o.type = "sine"; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
     g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3); };
-  const progressions = minor
-    ? [[0,3,7],[-4,0,3],[-2,2,5],[0,3,7]]
-    : [[0,4,7],[5,9,12],[7,11,14],[0,4,7]];
+  const progSets = minor ? [
+    [[0,3,7],[-4,0,3],[-2,2,5],[0,3,7]],
+    [[0,3,7,10],[-2,2,5,8],[-4,0,3,7],[-5,-1,2,5]],
+    [[0,3,7],[3,7,10],[-4,0,3],[7,10,14]],
+  ] : [
+    [[0,4,7],[5,9,12],[7,11,14],[0,4,7]],
+    [[0,4,7,11],[9,12,16,19],[5,9,12,16],[7,11,14,17]],
+    [[0,4,7],[-3,0,4],[5,9,12],[7,11,14]],
+    [[0,4,7],[2,5,9],[7,11,14],[4,7,11]],
+  ];
+  const progressions = progSets[Math.floor(rand()*progSets.length)];
+  const arpPattern = Math.floor(rand()*4); // 0 上行 1 下行 2 上下 3 跳躍
+  const drumPattern = Math.floor(rand()*3);
+  const leadType = ["triangle","sine","square","sawtooth"][Math.floor(rand()* (style==="chip"?2:4))];
   let degree = 7;
   for (let bar = 0; bar < bars; bar++) {
     const bt = bar * barDur, chord = progressions[bar % 4];
@@ -1975,26 +1999,39 @@ async function synthesizeMusicWav(prompt) {
     const energy = section === "intro" || section === "outro" ? 0.5 : section === "chorus" ? 1 : 0.75;
     // 弦樂鋪底 + 鋼琴分解和弦
     for (const semi of chord) strings(root*Math.pow(2,semi/12), bt, barDur, 0.05*energy);
-    for (let i = 0; i < 8; i++) {
-      const semi = chord[i % chord.length] + 12;
-      piano(root*Math.pow(2,semi/12), bt + i*beat/2, 0.07*energy);
+    const steps = beatsPerBar * 2;
+    for (let i = 0; i < steps; i++) {
+      const idx = arpPattern === 0 ? i % chord.length
+        : arpPattern === 1 ? (chord.length - 1 - (i % chord.length))
+        : arpPattern === 2 ? [0,1,2,1][i % 4] % chord.length
+        : (i * 2) % chord.length;
+      const semi = chord[idx] + 12 + (arpPattern === 3 && i % 4 === 3 ? 12 : 0);
+      const tOff = i*beat/2 + (i % 2 ? swing*beat : 0);
+      if (style === "ambient" && i % 2) continue;
+      piano(root*Math.pow(2,semi/12), bt + tOff, 0.07*energy);
     }
     // 貝斯
     tone(root/2*Math.pow(2,chord[0]/12), bt, beat*1.8, "sine", 0.3*energy, 0.05);
     tone(root/2*Math.pow(2,chord[0]/12), bt+2*beat, beat*1.8, "sine", 0.25*energy, 0.05);
     if (section === "chorus") tone(root/2*Math.pow(2,(chord[0]+7)/12), bt+3*beat, beat*0.9, "sine", 0.2, 0.05);
     // 鼓組
-    if (!calm && section !== "intro") {
-      kick(bt); kick(bt+2*beat); if (fast) kick(bt+3.5*beat);
-      noise(bt+beat, 0.12, 0.18*energy, 1800); noise(bt+3*beat, 0.12, 0.18*energy, 1800);
-      for (let i = 0; i < 8; i++) noise(bt+i*beat/2, 0.04, (i%2?0.06:0.03)*energy, 7000);
+    if (!calm && style !== "ambient" && section !== "intro") {
+      if (beatsPerBar === 3) { kick(bt); noise(bt+beat,0.1,0.12*energy,1800); noise(bt+2*beat,0.1,0.12*energy,1800); }
+      else if (drumPattern === 0) { kick(bt); kick(bt+2*beat); noise(bt+beat,0.12,0.18*energy,1800); noise(bt+3*beat,0.12,0.18*energy,1800); }
+      else if (drumPattern === 1) { kick(bt); kick(bt+1.5*beat); kick(bt+2*beat); noise(bt+beat,0.12,0.16*energy,1800); noise(bt+3*beat,0.12,0.16*energy,1800); }
+      else { kick(bt); kick(bt+2.5*beat); noise(bt+beat,0.12,0.18*energy,1800); noise(bt+3*beat,0.12,0.18*energy,1800); if (rand()<0.5) noise(bt+3.5*beat,0.08,0.1*energy,2400); }
+      if (fast || style === "rock") kick(bt+3.5*beat);
+      for (let i = 0; i < beatsPerBar*2; i++) noise(bt+i*beat/2+(i%2?swing*beat:0), 0.04, (i%2?0.06:0.03)*energy, 7000);
     }
     // 主旋律（動機式：每 4 小節重複變奏）
-    if (section !== "intro") for (let i = 0; i < 8; i++) {
-      if (rand() < (section === "chorus" ? 0.1 : 0.25)) continue;
-      degree = Math.max(0, Math.min(13, degree + Math.floor(rand()*5)-2));
-      const semi = scale[degree % 7] + 12*Math.floor(degree/7);
-      piano(root*2*Math.pow(2,semi/12), bt+i*beat/2, 0.13*energy);
+    if (section !== "intro") for (let i = 0; i < beatsPerBar*2; i++) {
+      if (rand() < (section === "chorus" ? 0.12 : 0.3)) continue;
+      const leap = rand() < 0.12 ? (rand()<0.5?-4:4) : Math.floor(rand()*5)-2;
+      degree = Math.max(0, Math.min(scale.length*2-1, degree + leap));
+      const semi = scale[degree % scale.length] + 12*Math.floor(degree/scale.length);
+      const tOff = i*beat/2 + (i % 2 ? swing*beat : 0);
+      if (leadType === "triangle") piano(root*2*Math.pow(2,semi/12), bt+tOff, 0.13*energy);
+      else tone(root*2*Math.pow(2,semi/12), bt+tOff, beat*0.9, leadType, leadType==="square"?0.05:0.09, 0.35, beat*1.2);
     }
   }
   const rendered = await ctx.startRendering();
