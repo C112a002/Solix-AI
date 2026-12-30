@@ -107,7 +107,9 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
   await disposeGenerator();
 
   const attempts = [{ device, dtype }];
-  // WebGPU 載入失敗（驅動、記憶體、量化格式不支援等）時，自動降級 WASM 再試一次
+  // ORT WebGPU 圖優化在部分模型（Qwen3 Sqrt 節點）會 session 建立失敗：
+  // 先同裝置關圖優化重試，再降級 WASM
+  if (device === "webgpu") attempts.push({ device, dtype, noOpt: true });
   if (device === "webgpu" && fallbackDtype) {
     attempts.push({ device: "wasm", dtype: fallbackDtype });
   }
@@ -118,7 +120,7 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
     try {
       if (i > 0) {
         post("fallback", {
-          message: `WebGPU 載入失敗，改用 CPU（WASM · ${attempt.dtype}）重試，速度會慢一些…`,
+          message: attempt.noOpt ? "WebGPU 圖優化相容問題，關閉圖優化重試中…" : `WebGPU 載入失敗，改用 CPU（WASM · ${attempt.dtype}）重試，速度會慢一些…`,
         });
       }
       generator = await pipeline("text-generation", modelId, {
@@ -126,7 +128,7 @@ async function loadModel({ modelId, device, dtype, fallbackDtype, local, expecte
         dtype: attempt.dtype,
         progress_callback: makeProgressCallback(expectedBytes || 0),
         // 手機 WASM 初始化記憶體吃緊：關閉圖優化與記憶體池，降低 session 建立峰值
-        ...(attempt.device === "wasm"
+        ...(attempt.device === "wasm" || attempt.noOpt
           ? {
               session_options: {
                 graphOptimizationLevel: "disabled",
