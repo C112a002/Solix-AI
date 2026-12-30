@@ -655,12 +655,23 @@ function stripMarkdown(text) {
 const CONV_KEY = "solix-conversations-v2";
 
 function saveConversations() {
+  // IndexedDB 為主（容量大），localStorage 鏡像備援
+  idbPut("conversations", state.conversations).catch(() => {});
   try {
     localStorage.setItem(CONV_KEY, JSON.stringify(state.conversations));
   } catch {
-    toast("瀏覽器儲存空間不足，舊對話可能無法保存");
+    // localStorage 滿了也沒關係，IndexedDB 已存
   }
 }
+function convDb() { return new Promise((res, rej) => { const r = indexedDB.open("solix-db", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbPut(key, val) { const db = await convDb();
+  return new Promise((res, rej) => { const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").put(val, key); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function idbGet(key) { const db = await convDb();
+  return new Promise((res) => { const rq = db.transaction("kv").objectStore("kv").get(key);
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null); }); }
 
 function loadConversations() {
   try {
@@ -671,6 +682,18 @@ function loadConversations() {
   }
   state.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
   state.activeId = state.conversations[0]?.id || null;
+  // IndexedDB 有較新資料就採用（localStorage 滿時鏡像可能落後）
+  idbGet("conversations").then((fromIdb) => {
+    if (Array.isArray(fromIdb) && fromIdb.length &&
+        JSON.stringify(fromIdb) !== JSON.stringify(state.conversations)) {
+      state.conversations = fromIdb.sort((a, b) => b.updatedAt - a.updatedAt);
+      if (!state.conversations.some((c) => c.id === state.activeId))
+        state.activeId = state.conversations[0]?.id || null;
+      renderSidebar(); renderMessages();
+    } else if (state.conversations.length) {
+      idbPut("conversations", state.conversations).catch(() => {});
+    }
+  }).catch(() => {});
 }
 
 function newConversation({ focus = true } = {}) {
@@ -1671,7 +1694,7 @@ async function apiGenerate(conv, model) {
 
 function ensureWorker() {
   if (state.worker) return state.worker;
-  const worker = new Worker(new URL("./worker.js?v=8", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./worker.js?v=9", import.meta.url), { type: "module" });
   worker.addEventListener("message", onWorkerMessage);
   worker.addEventListener("error", (err) => onWorkerError(err.message || "Worker 發生錯誤", "load"));
   state.worker = worker;

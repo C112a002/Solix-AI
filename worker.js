@@ -8,7 +8,7 @@ import {
   TextStreamer,
   InterruptableStoppingCriteria,
   PreTrainedTokenizer,
-} from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0";
+} from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
