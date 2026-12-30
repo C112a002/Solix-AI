@@ -751,3 +751,4 @@ body{
   box-shadow:0 6px 20px rgba(13,148,136,.35);
 }
 .model-tag{background:linear-gradient(120deg,rgba(13,148,136,.18),rgba(217,70,239,.18))}
+.att-thumb{width:34px;height:34px;object-fit:cover;border-radius:8px}

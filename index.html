@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=57">
+  <link rel="stylesheet" href="./styles.css?v=58">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -156,6 +156,10 @@
                   <button type="button" class="menu-item" id="attachBtn">
                     <span class="btn-icon" data-icon="file"></span>
                     <span>附加文字檔<small>可拖放或選取文字／程式碼檔，只在本機讀取</small></span>
+                  </button>
+                  <button type="button" class="menu-item" id="photoBtn">
+                    <span class="btn-icon" data-icon="image"></span>
+                    <span>上傳照片<small>支援視覺的 API 模型可看圖回答；本地文字模型看不到圖</small></span>
                   </button>
                   <button type="button" class="menu-item" id="systemPromptBtn">
                     <span class="btn-icon" data-icon="sparkles"></span>
@@ -420,6 +424,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=57"></script>
+  <script type="module" src="./app.js?v=58"></script>
+  <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>

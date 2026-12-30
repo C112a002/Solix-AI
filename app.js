@@ -255,6 +255,7 @@ const ICONS = {
   bulb: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 1 3.6 10.8c-.6.5-1 1-1.1 2.2h-5c-.1-1.2-.5-1.7-1.1-2.2A6 6 0 0 1 12 3Z"/>',
   doc: '<path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/>',
   code: '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>',
 };
 
@@ -272,7 +273,7 @@ const els = {};
   "dropOverlay", "promptPresets",
   "chatScroll", "welcome", "suggestions", "messages", "loadBanner",
   "loadBannerTitle", "loadBannerSub", "loadBannerBtn", "loadProgressBar", "composer",
-  "attachmentChips", "chatInput", "plusBtn", "plusMenu", "attachBtn", "systemPromptBtn",
+  "attachmentChips", "chatInput", "plusBtn", "plusMenu", "attachBtn", "photoBtn", "photoInput", "systemPromptBtn",
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
@@ -1485,10 +1486,15 @@ async function apiGenerate(conv, model) {
     }
   };
 
+  const toOpenAi = (ms) => ms.map((m) => m.images?.length
+    ? { role: m.role, content: [{ type: "text", text: m.content }, ...m.images.map((u) => ({ type: "image_url", image_url: { url: u } }))] }
+    : { role: m.role, content: m.content });
   try {
     if (api.type === "anthropic") {
       const system = messages.find((m) => m.role === "system")?.content || "";
-      const chat = messages.filter((m) => m.role !== "system");
+      const chat = messages.filter((m) => m.role !== "system").map((m) => m.images?.length
+        ? { role: m.role, content: [{ type: "text", text: m.content }, ...m.images.map((u) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: u.split(",")[1] } }))] }
+        : { role: m.role, content: m.content });
       const res = await fetch(`${api.baseUrl}/v1/messages`, {
         method: "POST",
         headers: apiHeaders(api),
@@ -1518,7 +1524,7 @@ async function apiGenerate(conv, model) {
         .filter((m) => m.role !== "system")
         .map((m) => ({
           role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
+          parts: [{ text: m.content }, ...(m.images || []).map((u) => ({ inlineData: { mimeType: "image/jpeg", data: u.split(",")[1] } }))],
         }));
       const res = await fetch(
         `${api.baseUrl}/models/${encodeURIComponent(api.model)}:streamGenerateContent?alt=sse`,
@@ -1551,7 +1557,7 @@ async function apiGenerate(conv, model) {
         });
       let res = await attempt({
         model: api.model,
-        messages,
+        messages: toOpenAi(messages),
         stream: true,
         temperature,
         max_tokens: maxTokens,
@@ -1561,7 +1567,7 @@ async function apiGenerate(conv, model) {
         if (/max_tokens|max_completion_tokens|temperature/i.test(err.message)) {
           res = await attempt({
             model: api.model,
-            messages,
+            messages: toOpenAi(messages),
             stream: true,
             max_completion_tokens: maxTokens,
           });
@@ -2102,8 +2108,8 @@ function buildPromptMessages(conv, model) {
     const content = (m.content || "").trim().slice(0, 1000);
     if (!content) continue; // 空訊息會被 Anthropic 等 API 拒絕
     const last = recent[recent.length - 1];
-    if (last && last.role === m.role) last.content += "\n\n" + content;
-    else recent.push({ role: m.role, content });
+    if (last && last.role === m.role) { last.content += "\n\n" + content; if (m.images?.length) last.images = m.images; }
+    else recent.push({ role: m.role, content, images: m.images });
   }
   // slice(-10) 可能切在 assistant 開頭；Anthropic/Gemini 要求第一則是 user
   while (recent.length && recent[0].role !== "user") recent.shift();
@@ -2314,17 +2320,20 @@ function sendMessage(text, attachments = state.attachments) {
 
   let promptContent = content;
   let display = content;
-  if (attachments.length) {
-    const parts = attachments.map(
+  const images = attachments.filter((a) => a.kind === "image").map((a) => a.dataUrl);
+  const textAtts = attachments.filter((a) => a.kind !== "image");
+  if (textAtts.length) {
+    const parts = textAtts.map(
       (a) => `\n\n[附件檔案：${a.name}]\n\`\`\`\n${a.text}\n\`\`\``
     );
     promptContent = (content || "請閱讀附件並摘要重點。") + parts.join("");
-    display =
-      (content || "請閱讀附件並摘要重點。") +
-      attachments.map((a) => `\n附件：${a.name}`).join("");
+    display = (content || "請閱讀附件並摘要重點。") + textAtts.map((a) => `\n附件：${a.name}`).join("");
   }
-
-  conv.messages.push({ role: "user", content: promptContent, display, ts: Date.now() });
+  if (images.length) {
+    promptContent = promptContent || "請描述這張照片。";
+    display = (display || "請描述這張照片。") + images.map((u) => `\n\n![照片](${u})`).join("");
+  }
+  conv.messages.push({ role: "user", content: promptContent, display, images, ts: Date.now() });
   if (conv.messages.filter((m) => m.role === "user").length === 1) {
     conv.title = (content || attachments[0]?.name || "新對話").slice(0, 42);
   }
@@ -2381,7 +2390,7 @@ function renderAttachments() {
   state.attachments.forEach((att, index) => {
     const chip = document.createElement("span");
     chip.className = "attachment-chip";
-    chip.innerHTML = `${icon("file")}<span class="name"></span><span class="size"></span>
+    chip.innerHTML = `${att.kind === "image" ? `<img class="att-thumb" src="${att.dataUrl}" alt="">` : icon("file")}<span class="name"></span><span class="size"></span>
       <button type="button" aria-label="移除附件">${icon("x")}</button>`;
     chip.querySelector(".name").textContent = att.name;
     chip.querySelector(".size").textContent = att.sizeLabel;
@@ -2396,6 +2405,22 @@ function renderAttachments() {
 
 async function handleAttachFile(file) {
   if (!file) return;
+  if (file.type.startsWith("image/")) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      state.attachments.push({ kind: "image", name: file.name || "照片.jpg", dataUrl, sizeLabel: formatMB(dataUrl.length * 0.75) });
+      renderAttachments(); updateSendButton();
+      toast("照片已加入（已縮至最長邊 1024px）");
+      els.chatInput.focus({ preventScroll: true });
+    } catch { toast("讀取照片失敗"); }
+    return;
+  }
   if (file.size > 2 * 1024 * 1024) {
     toast("檔案太大，請選擇 2 MB 以下的文字檔");
     return;
@@ -2756,6 +2781,13 @@ function bindEvents() {
   els.attachBtn.addEventListener("click", () => {
     closePopovers();
     els.fileInput.click();
+  });
+  els.photoBtn.addEventListener("click", () => { closePopovers(); els.photoInput.click(); });
+  els.photoInput.addEventListener("change", async () => {
+    const files = [...(els.photoInput.files || [])];
+    els.photoInput.value = "";
+    for (const file of files.slice(0, 5)) await handleAttachFile(file);
+    if (files.length > 5) toast("一次最多上傳 5 張照片");
   });
   els.fileInput.addEventListener("change", async () => {
     const files = [...(els.fileInput.files || [])];
