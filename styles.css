@@ -778,3 +778,7 @@ body{
   background:linear-gradient(120deg,#0d9488,#6366f1);box-shadow:0 4px 16px rgba(13,148,136,.35)}
 .mp-export:active{transform:scale(.96)}
 @media (prefers-reduced-motion:reduce){.music-player.playing .mp-wave span,.music-player.playing .mp-play{animation:none}}
+
+/* 使用者上傳照片 */
+.user-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;justify-content:flex-end}
+.user-photo{max-width:min(260px,70vw);max-height:320px;border-radius:14px;object-fit:cover;display:block}

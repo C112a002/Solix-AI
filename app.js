@@ -851,6 +851,14 @@ function speak(text, btn) {
   speechSynthesis.speak(utter);
 }
 
+// 舊版把照片 data URL 嵌進 display：顯示/複製/編輯/匯出前先剝掉，照片改由 msg.images 渲染
+function cleanDisplayText(msg) {
+  return String(msg.display || msg.content || "")
+    .replace(/!\[[^\]]*\]\(data:image\/[^)\s]+\)/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function renderMessages() {
   const conv = activeConv();
   renderHeader();
@@ -873,11 +881,30 @@ function buildMessageEl(conv, msg, index) {
   if (msg.role === "user") {
     const body = document.createElement("div");
     body.className = "msg-body";
-    body.textContent = msg.display || msg.content;
+    const text = cleanDisplayText(msg);
+    if (text) {
+      const textEl = document.createElement("div");
+      textEl.textContent = text;
+      body.appendChild(textEl);
+    }
+    const photos = (msg.images || []).filter((u) => typeof u === "string" && u.startsWith("data:image/"));
+    if (photos.length) {
+      const grid = document.createElement("div");
+      grid.className = "user-photos";
+      for (const u of photos) {
+        const img = document.createElement("img");
+        img.className = "user-photo";
+        img.src = u;
+        img.alt = "上傳的照片";
+        img.loading = "lazy";
+        grid.appendChild(img);
+      }
+      body.appendChild(grid);
+    }
     wrap.appendChild(body);
     const actions = document.createElement("div");
     actions.className = "msg-actions";
-    actions.appendChild(actionButton("copy", "複製", (btn) => copyText(msg.display || msg.content, btn)));
+    actions.appendChild(actionButton("copy", "複製", (btn) => copyText(cleanDisplayText(msg), btn)));
     actions.appendChild(actionButton("pen", "編輯並重新送出", () => startEditMessage(wrap, conv, index)));
     wrap.appendChild(actions);
     return wrap;
@@ -918,7 +945,7 @@ function startEditMessage(wrap, conv, index) {
   box.className = "edit-box";
   const area = document.createElement("textarea");
   area.rows = 3;
-  area.value = msg.display || msg.content;
+  area.value = cleanDisplayText(msg);
   const actions = document.createElement("div");
   actions.className = "edit-actions";
   const cancel = document.createElement("button");
@@ -933,10 +960,11 @@ function startEditMessage(wrap, conv, index) {
   save.addEventListener("click", () => {
     const text = area.value.trim();
     if (!text) return;
+    const keepImages = (msg.images || []).map((u) => ({ kind: "image", name: "照片.jpg", dataUrl: u }));
     conv.messages = conv.messages.slice(0, index);
     saveConversations();
     renderMessages();
-    sendMessage(text);
+    sendMessage(text, keepImages);
   });
   actions.append(cancel, save);
   box.append(area, actions);
@@ -1461,7 +1489,7 @@ async function* readSse(res) {
 
 async function apiGenerate(conv, model) {
   const api = model?.isSolovServer
-    ? (() => { const c = solovServerConfig(); return { type: "openai", baseUrl: (c.endpoint || "").replace(/\/$/, "").replace(/\/v1$/, "") + "/v1", model: "solov-v2", apiKey: c.apiKey || "" }; })()
+    ? (() => { const c = solovServerConfig(); const ep = (c.endpoint || "").trim().replace(/\/+$/, "").replace(/\/v1\/chat\/completions$/, "").replace(/\/chat\/completions$/, "").replace(/\/v1$/, ""); return { type: "openai", baseUrl: ep ? ep + "/v1" : "", model: "solov-v2", apiKey: c.apiKey || "" }; })()
     : state.api;
   if (model?.isSolovServer && !api.baseUrl) {
     finishGeneration({ text: "", error: true, errorMessage: "尚未設定 Solov AI v2 伺服器端點：到設定「Solov AI v2 伺服器」填入你自己裝置/伺服器的 https 位址（例如 Cloudflare Tunnel 給的網址）。" });
@@ -2368,7 +2396,7 @@ function sendMessage(text, attachments = state.attachments) {
   }
   if (images.length) {
     promptContent = promptContent || "請描述這張照片。";
-    display = (display || "請描述這張照片。") + images.map((u) => `\n\n![照片](${u})`).join("");
+    display = display || "請描述這張照片。"; // 照片只存 msg.images 一份，display 不嵌 data URL
   }
   conv.messages.push({ role: "user", content: promptContent, display, images, ts: Date.now() });
   if (conv.messages.filter((m) => m.role === "user").length === 1) {
@@ -2443,13 +2471,23 @@ function renderAttachments() {
 async function handleAttachFile(file) {
   if (!file) return;
   if (file.type.startsWith("image/")) {
+    if (state.attachments.filter((a) => a.kind === "image").length >= 5) {
+      toast("一次最多上傳 5 張照片");
+      return;
+    }
     try {
-      const bmp = await createImageBitmap(file);
+      let bmp;
+      try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+      catch { bmp = await createImageBitmap(file); }
       const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(bmp.width * scale);
       canvas.height = Math.round(bmp.height * scale);
-      canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      const ctx2d = canvas.getContext("2d");
+      ctx2d.fillStyle = "#fff"; // 透明 PNG 轉 JPEG 前鋪白底，避免變黑底
+      ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+      ctx2d.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close?.();
       const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
       state.attachments.push({ kind: "image", name: file.name || "照片.jpg", dataUrl, sizeLabel: formatMB(dataUrl.length * 0.75) });
       renderAttachments(); updateSendButton();
@@ -2557,7 +2595,10 @@ function formatSafeFilename(name) {
 function conversationToMarkdown(conv) {
   const lines = [`# ${conv.title}`, ""];
   for (const msg of conv.messages) {
-    lines.push(msg.role === "user" ? "## 你" : "## Solix AI", "", msg.display || msg.content, "");
+    const body = msg.role === "user"
+      ? cleanDisplayText(msg) + (msg.images?.length ? `\n\n[照片 x${msg.images.length}]` : "")
+      : String(msg.content || "").replace(/\[audio\]\(data:audio\/[^)\s]+\)/g, "[音樂：Solo AI 生成]").replace(/!\[[^\]]*\]\(data:image\/[^)\s]+\)/g, "[圖片]");
+    lines.push(msg.role === "user" ? "## 你" : "## Solix AI", "", body, "");
   }
   return lines.join("\n");
 }
