@@ -51,7 +51,7 @@
 
 | 模型 | 定位 | 下載（量化） | 說明 |
 | --- | --- | --- | --- |
-| Solov v1 索洛夫 AI | 無審查，手機可用 | 約 135 MB（q8） | 自製模型：以 SmolLM2-135M-Instruct（Apache-2.0）為基礎，用自建 660 筆程式指令資料 LoRA 微調、合併權重、q8 量化並轉 ONNX，模型檔案放在本儲存庫 `models/solov-v1/`，由網站同源載入。適合簡單函式範例與英文 coding 問答；135M 中文不穩定，產出程式碼請人工檢查。資料集與訓練腳本在 `solov-v1/`，模型卡見 `models/solov-v1/README.md`。 |
+| Solov v1 索洛夫 AI | 無審查，需 WebGPU | 約 418 MB（q4） | 自製模型：以 Qwen3-0.6B（Apache-2.0）為基礎，用自建 660 筆程式指令資料 LoRA 微調、合併權重、q4 量化並轉 ONNX，模型託管於 Hugging Face [C112a002/solov-ai-v1](https://huggingface.co/C112a002/solov-ai-v1)。專長 coding，產出程式碼請人工檢查。 |
 
 ### 一般模型（手機可用）
 

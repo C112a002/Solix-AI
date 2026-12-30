@@ -8,11 +8,11 @@ const MODELS = [
     name: "Solov v1 索洛夫 AI",
     tag: "無審查",
     group: "Solix 專屬模型",
-    local: true,
+    // 模型託管於 Hugging Face C112a002/solov-ai-v1（原 GitHub Pages 同源，2026-12-30 搬移）
     // iOS Safari WASM q8 初始化會卡死，優先 WebGPU q4（fp16 轉換型別不符）；無 WebGPU 才降級 WASM q8
     expectedBytes: 395 * 1024 * 1024,
     expectedWebgpuBytes: 395 * 1024 * 1024,
-    modelId: "solov-v1",
+    modelId: "C112a002/solov-ai-v1",
     desc: "自製無審查輕量模型：Qwen3-0.6B 以自建 660 筆程式資料 LoRA 微調，直接回答不加說教，專長 coding。中文與英文 coding 都比前代穩，產出程式碼仍請人工檢查。需 WebGPU，下載約 418 MB，記憶體壓力較大。",
     params: "600M",
     webgpuOnly: true,
@@ -24,7 +24,7 @@ const MODELS = [
     sizeWebgpu: "約 418 MB",
     sizeWasm: "約 418 MB",
     system:
-      "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
+      "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。用台灣繁體中文用語。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
   },
   {
     id: "solov-v2",
@@ -162,7 +162,7 @@ const MODELS = [
     computerOnly: true,
     webgpuOnly: true,
     modelId: "onnx-community/Llama-3.2-3B-Instruct-ONNX",
-    desc: "筆電進階：3B 通用聊天模型，需要 WebGPU 與較多記憶體。",
+    desc: "筆電進階：3B 通用聊天模型，需要 WebGPU 與較多記憶體。 Built with Llama，依 Meta Llama 授權。",
     params: "3B",
     webgpuDtype: "q4f16",
     webgpuDtypeNoF16: "q4",
@@ -1193,6 +1193,10 @@ function selectModel(id) {
   }
   state.selectedId = id;
   state.loadError = null;
+  if (model?.tag === "無審查" && !localStorage.getItem("solix-uncensored-notice")) {
+    localStorage.setItem("solix-uncensored-notice", "1");
+    toast("無審查模型可能產生錯誤或不當內容，不適合未成年人，產出請自行查證");
+  }
   localStorage.setItem("solix-model", id);
   updateModelUI();
 }
@@ -1743,6 +1747,7 @@ function loadSelectedModel() {
   if (state.loadedId === model.id) return;
   state.loading = true;
   state.loadError = null;
+  localStorage.setItem("solix-loading-marker", state.selectedId || "");
   state.loadedId = null;
   setLoadProgress(0, navigator.onLine ? "準備下載模型…" : "目前離線，嘗試從快取載入…");
   updateModelUI();
@@ -1769,6 +1774,7 @@ function loadSelectedModel() {
 function unloadModel(reason) {
   killWorker();
   state.loading = false;
+  localStorage.removeItem("solix-loading-marker");
   state.pendingSend = null;
   setLoadProgress(0, "");
   updateModelUI();
@@ -2750,6 +2756,7 @@ function setupVoiceInput() {
     }
     const recognition = new Recognition();
     recognition.lang = "zh-TW";
+    toast("語音辨識由瀏覽器提供，音訊可能送到瀏覽器廠商伺服器");
     recognition.interimResults = true;
     const baseText = els.chatInput.value;
     recognition.onresult = (event) => {
@@ -2995,7 +3002,7 @@ function bindEvents() {
   });
   els.chatInput.addEventListener("input", autoResizeInput);
   els.chatInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       els.composer.requestSubmit();
     }
@@ -3120,7 +3127,12 @@ function bindEvents() {
       const text = (await f.text()).slice(0, 200000);
       await ragPut({ name: f.name, text, ts: Date.now() });
     }
-    els.ragFileInput.value = ""; await loadRagDocs(); toast("文件已存入本機庫");
+    els.ragFileInput.value = ""; await loadRagDocs();
+  if (localStorage.getItem("solix-loading-marker")) {
+    localStorage.removeItem("solix-loading-marker");
+    setTimeout(() => toast("上次載入模型未完成（可能記憶體不足），建議改選更小的模型"), 800);
+  }
+  navigator.storage?.persist?.().catch(() => {}); toast("文件已存入本機庫");
   });
   els.ragClearBtn.addEventListener("click", async () => { await ragClear(); await loadRagDocs(); toast("本機文件庫已清空"); });
   els.copyMdBtn.addEventListener("click", async () => {

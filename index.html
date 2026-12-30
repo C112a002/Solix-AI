@@ -12,8 +12,12 @@
   <meta name="apple-mobile-web-app-title" content="Solix AI">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=67">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <meta property="og:title" content="Solix AI — 裝置端超輕量 AI">
+  <meta property="og:description" content="模型跑在你的裝置上，免後端、免 API Key、可離線。">
+  <meta property="og:image" content="./og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="./styles.css?v=68">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -125,7 +129,7 @@
             <h1>有什麼可以幫你的嗎？</h1>
             <p class="welcome-sub">
               我是 Solix AI，模型可以直接跑在你的裝置上，也可以連接你自己的 AI API，
-              對話不會離開這台裝置。在下方輸入框選擇模型，第一次使用會先下載模型。
+              對話存在這台裝置（聯網查詢開啟時，提問前段會送去搜尋，可在設定關閉）。在下方輸入框選擇模型，第一次使用會先下載模型。
             </p>
             <div id="suggestions" class="suggestions"></div>
           </section>
@@ -353,7 +357,7 @@
             <small>按「測試連線」可自動取得服務商的模型清單。</small>
           </label>
           <label class="field check-field">
-            <input id="apiRemember" type="checkbox" checked>
+            <input id="apiRemember" type="checkbox">
             <span>記住金鑰（存在此瀏覽器；共用電腦請取消）</span>
           </label>
           <div class="data-actions">
@@ -451,7 +455,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=67"></script>
+  <script type="module" src="./app.js?v=68"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>
