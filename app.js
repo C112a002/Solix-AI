@@ -412,7 +412,7 @@ function inlineMd(s) {
   return masked
     .replace(/!\[([^\]]*)\]\(((?:https?:|data:image\/)[^)\s]+)\)/g,
       '<img src="$2" alt="$1" class="gen-image" loading="lazy">')
-    .replace(/\[audio\]\((data:audio\/[^)\s]+)\)/g, '<audio controls src="$1" class="gen-audio"></audio>')
+    .replace(/\[audio\]\((data:audio\/[^)\s]+)\)/g, '<div class="music-player"><button type="button" class="mp-play" aria-label="播放/暫停">▶</button><div class="mp-main"><div class="mp-title">Solo AI 音樂</div><div class="mp-wave"><span style="--h:35%"></span><span style="--h:55%"></span><span style="--h:80%"></span><span style="--h:45%"></span><span style="--h:95%"></span><span style="--h:60%"></span><span style="--h:40%"></span><span style="--h:75%"></span><span style="--h:100%"></span><span style="--h:50%"></span><span style="--h:65%"></span><span style="--h:85%"></span><span style="--h:42%"></span><span style="--h:70%"></span><span style="--h:92%"></span><span style="--h:58%"></span><span style="--h:38%"></span><span style="--h:78%"></span><span style="--h:88%"></span><span style="--h:48%"></span><span style="--h:66%"></span><span style="--h:98%"></span><span style="--h:52%"></span><span style="--h:72%"></span><span style="--h:44%"></span><span style="--h:82%"></span><span style="--h:62%"></span><span style="--h:90%"></span></div><div class="mp-row"><span class="mp-time">0:00 / 0:00</span><a class="mp-export" href="$1" download="solo-ai-music.wav">匯出音樂</a></div></div><audio src="$1" preload="metadata"></audio></div>')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -2586,6 +2586,28 @@ function setupDragAndDrop() {
     if (files.length > 5) toast("一次最多附加 5 個檔案");
   });
 }
+
+/* ---------- 音樂播放器 ---------- */
+function fmtTime(s){ if(!isFinite(s)) return "0:00"; s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mp-play");
+  if (!btn) return;
+  const box = btn.closest(".music-player");
+  const audio = box.querySelector("audio");
+  document.querySelectorAll(".music-player audio").forEach((a) => { if (a !== audio) a.pause(); });
+  if (audio.paused) audio.play(); else audio.pause();
+});
+document.addEventListener("timeupdate", (e) => {
+  const audio = e.target;
+  if (!audio.classList || audio.tagName !== "AUDIO") return;
+  const box = audio.closest(".music-player"); if (!box) return;
+  box.querySelector(".mp-time").textContent = fmtTime(audio.currentTime) + " / " + fmtTime(audio.duration);
+  const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+  box.querySelector(".mp-wave").style.setProperty("--pct", pct + "%");
+}, true);
+document.addEventListener("play", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.add("playing"); b.querySelector(".mp-play").textContent="⏸";} }, true);
+document.addEventListener("pause", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.remove("playing"); b.querySelector(".mp-play").textContent="▶";} }, true);
+document.addEventListener("loadedmetadata", (e) => { const b=e.target.closest?.(".music-player"); if(b) b.querySelector(".mp-time").textContent = "0:00 / " + fmtTime(e.target.duration); }, true);
 
 /* ---------- 語音輸入 ---------- */
 
