@@ -670,3 +670,42 @@ a { color: var(--accent); }
 .skill-list{display:flex;flex-direction:column;gap:8px;margin:8px 0}
 .skill-row{display:flex;align-items:center;gap:8px}
 .skill-row label{flex:1;display:flex;gap:8px;align-items:center}
+
+/* ===== 介面動畫層（動畫庫技能的原生等效：Motion 彈簧曲線、Liquid Glass 毛玻璃、
+   Magic UI 聚光、Animate UI 按壓回饋、React Bits 進場） ===== */
+:root{
+  --spring:cubic-bezier(.22,1.36,.36,1);
+  --spring-soft:cubic-bezier(.22,1,.36,1);
+}
+@keyframes solix-rise{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes solix-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes solix-fade{from{opacity:0}to{opacity:1}}
+.msg{animation:solix-rise .38s var(--spring-soft) both}
+.welcome{animation:solix-rise .55s var(--spring-soft) both}
+.welcome-icon{animation:solix-pop .6s var(--spring) both}
+.preset-chip{transition:transform .25s var(--spring),box-shadow .25s ease,border-color .25s ease}
+.preset-chip:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.preset-chip:active{transform:scale(.97)}
+.composer{
+  backdrop-filter:blur(16px) saturate(160%);
+  -webkit-backdrop-filter:blur(16px) saturate(160%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 36px rgba(0,0,0,.14);
+  transition:box-shadow .3s ease,transform .3s var(--spring-soft);
+}
+.composer:focus-within{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 14px 44px rgba(0,0,0,.18)}
+button,.icon-btn,.btn-icon,.ghost-btn,.primary-btn,.new-chat-btn,.model-btn,.menu-item,.model-option,.conv-item{
+  transition:transform .18s var(--spring),background-color .2s ease,box-shadow .25s ease,opacity .2s ease;
+}
+button:active,.icon-btn:active,.ghost-btn:active,.primary-btn:active,.new-chat-btn:active,.model-btn:active{transform:scale(.96)}
+.model-option:hover,.menu-item:hover,.conv-item:hover{transform:translateX(2px)}
+.popover,.model-popover,.menu-popover{animation:solix-pop .28s var(--spring) both;transform-origin:bottom left}
+.top-popover{transform-origin:top right}
+.modal-backdrop{animation:solix-fade .22s ease both;backdrop-filter:blur(6px) saturate(140%);-webkit-backdrop-filter:blur(6px) saturate(140%)}
+.modal{animation:solix-pop .34s var(--spring) both}
+.sidebar{transition:transform .38s var(--spring-soft)}
+.load-progress{transition:width .35s var(--spring-soft)}
+.typing-dot{animation:solix-pop .5s var(--spring) infinite alternate}
+@media (prefers-reduced-motion:reduce){
+  .msg,.welcome,.welcome-icon,.popover,.modal,.modal-backdrop,.typing-dot{animation:none}
+  button,.preset-chip,.composer,.sidebar,.model-option,.menu-item,.conv-item{transition:none}
+}
