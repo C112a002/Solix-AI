@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=63">
+  <link rel="stylesheet" href="./styles.css?v=64">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -51,6 +51,7 @@
         <input id="searchInput" type="search" placeholder="搜尋對話" autocomplete="off">
       </label>
 
+      <button id="newProjectBtn" class="side-link" type="button"><span class="btn-icon" data-icon="plus"></span>建立專案（分類對話）</button>
       <nav id="convList" class="conv-list" aria-label="歷史對話"></nav>
 
       <div class="sidebar-foot">
@@ -450,7 +451,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=63"></script>
+  <script type="module" src="./app.js?v=64"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>

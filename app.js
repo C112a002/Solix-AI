@@ -266,7 +266,7 @@ function icon(name) {
 const $ = (id) => document.getElementById(id);
 const els = {};
 [
-  "sidebar", "sidebarBackdrop", "openSidebarBtn", "closeSidebarBtn", "newChatBtn",
+  "sidebar", "sidebarBackdrop", "newProjectBtn", "openSidebarBtn", "closeSidebarBtn", "newChatBtn",
   "newChatBtn2", "searchInput", "convList", "backendDot", "backendText", "netText",
   "installBtn", "openSettingsBtn", "chatTitle", "modelStatusText", "themeBtn",
   "exportBtn", "exportMenu", "exportMdBtn", "exportJsonBtn", "copyConvBtn",
@@ -708,14 +708,17 @@ function groupLabel(ts) {
   return "更早";
 }
 
+function loadProjects() {
+  try { return JSON.parse(localStorage.getItem("solix-projects") || "[]"); } catch { return []; }
+}
+function saveProjects(p) { localStorage.setItem("solix-projects", JSON.stringify(p)); }
+
 function renderSidebar() {
   const query = els.searchInput.value.trim().toLowerCase();
   const list = state.conversations.filter((c) => {
     if (!query) return true;
-    return (
-      c.title.toLowerCase().includes(query) ||
-      c.messages.some((m) => m.content.toLowerCase().includes(query))
-    );
+    return c.title.toLowerCase().includes(query) ||
+      c.messages.some((m) => m.content.toLowerCase().includes(query));
   });
   els.convList.innerHTML = "";
   if (!list.length) {
@@ -725,16 +728,13 @@ function renderSidebar() {
     els.convList.appendChild(empty);
     return;
   }
-  let lastGroup = null;
-  for (const conv of list) {
-    const group = groupLabel(conv.updatedAt);
-    if (group !== lastGroup) {
-      lastGroup = group;
-      const label = document.createElement("div");
-      label.className = "conv-group-label";
-      label.textContent = group;
-      els.convList.appendChild(label);
-    }
+  const addLabel = (text) => {
+    const label = document.createElement("div");
+    label.className = "conv-group-label";
+    label.textContent = text;
+    els.convList.appendChild(label);
+  };
+  const addItem = (conv) => {
     const item = document.createElement("div");
     item.className = "conv-item" + (conv.id === state.activeId ? " active" : "");
     item.setAttribute("role", "button");
@@ -742,53 +742,70 @@ function renderSidebar() {
     item.innerHTML = `
       <span class="conv-title"></span>
       <span class="conv-actions">
+        <button type="button" data-act="pin" aria-label="釘選/取消釘選" title="釘選">${conv.pinned ? "📌" : "📍"}</button>
+        <button type="button" data-act="move" aria-label="移到專案" title="移到專案">📁</button>
         <button type="button" data-act="rename" aria-label="重新命名">${icon("pen")}</button>
         <button type="button" data-act="delete" aria-label="刪除對話">${icon("trash")}</button>
       </span>`;
-    item.querySelector(".conv-title").textContent = conv.title;
+    item.querySelector(".conv-title").textContent = (conv.pinned ? "📌 " : "") + conv.title;
     item.title = conv.title;
     const open = () => {
       if (state.generating) { toast("生成中，請先停止再切換對話"); return; }
       state.activeId = conv.id;
-      renderSidebar();
-      renderMessages();
-      closeSidebarMobile();
+      renderSidebar(); renderMessages(); closeSidebarMobile();
     };
     item.addEventListener("click", open);
-    item.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+    item.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    item.querySelector('[data-act="pin"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      conv.pinned = !conv.pinned;
+      saveConversations(); renderSidebar();
+      toast(conv.pinned ? "已釘選到最上方" : "已取消釘選");
+    });
+    item.querySelector('[data-act="move"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      const projects = loadProjects();
+      if (!projects.length) { toast("先點「建立專案」建一個專案"); return; }
+      const menu = projects.map((p, i) => `${i + 1}. ${p.name}`).join("\n");
+      const pick = prompt(`移到哪個專案？輸入編號，0 = 移出專案\n${menu}`, "1");
+      if (pick === null) return;
+      const n = parseInt(pick, 10);
+      conv.projectId = n >= 1 && n <= projects.length ? projects[n - 1].id : null;
+      saveConversations(); renderSidebar();
+      toast(conv.projectId ? "已移入專案" : "已移出專案");
     });
     item.querySelector('[data-act="rename"]').addEventListener("click", (e) => {
       e.stopPropagation();
       const name = prompt("對話名稱", conv.title);
-      if (name && name.trim()) {
-        conv.title = name.trim().slice(0, 80);
-        saveConversations();
-        renderSidebar();
-        renderHeader();
-      }
+      if (name && name.trim()) { conv.title = name.trim().slice(0, 80); saveConversations(); renderSidebar(); renderHeader(); }
     });
     item.querySelector('[data-act="delete"]').addEventListener("click", (e) => {
       e.stopPropagation();
-      if (state.generating && conv.id === state.activeId) {
-        toast("生成中，請先停止再刪除");
-        return;
-      }
+      if (state.generating && conv.id === state.activeId) { toast("生成中，請先停止再刪除"); return; }
       if (!confirm(`刪除對話「${conv.title}」？`)) return;
       state.conversations = state.conversations.filter((c) => c.id !== conv.id);
       if (state.activeId === conv.id) {
         state.activeId = state.conversations[0]?.id || null;
-        if (!state.activeId) {
-          saveConversations();
-          newConversation({ focus: false });
-          return;
-        }
+        if (!state.activeId) { saveConversations(); newConversation({ focus: false }); return; }
       }
-      saveConversations();
-      renderSidebar();
-      renderMessages();
+      saveConversations(); renderSidebar(); renderMessages();
     });
     els.convList.appendChild(item);
+  };
+  const pinned = list.filter((c) => c.pinned);
+  if (pinned.length) { addLabel("📌 釘選"); pinned.forEach(addItem); }
+  const projects = loadProjects();
+  for (const p of projects) {
+    const inProject = list.filter((c) => !c.pinned && c.projectId === p.id);
+    addLabel("📁 " + p.name + (inProject.length ? "" : "（空）"));
+    inProject.forEach(addItem);
+  }
+  const rest = list.filter((c) => !c.pinned && !projects.some((p) => p.id === c.projectId));
+  let lastGroup = null;
+  for (const conv of rest) {
+    const group = groupLabel(conv.updatedAt);
+    if (group !== lastGroup) { lastGroup = group; addLabel(group); }
+    addItem(conv);
   }
 }
 
@@ -2867,6 +2884,15 @@ function bindEvents() {
   els.closeSidebarBtn.addEventListener("click", closeSidebarMobile);
   els.sidebarBackdrop.addEventListener("click", closeSidebarMobile);
   els.newChatBtn.addEventListener("click", () => newConversation());
+  els.newProjectBtn.addEventListener("click", () => {
+    const name = prompt("專案名稱（例如：工作、SolovWar、學習）");
+    if (!name || !name.trim()) return;
+    const projects = loadProjects();
+    projects.push({ id: "p" + Date.now().toString(36), name: name.trim().slice(0, 40) });
+    saveProjects(projects);
+    renderSidebar();
+    toast("專案已建立，用對話旁的 📁 把對話移進去");
+  });
   els.newChatBtn2.addEventListener("click", () => newConversation());
   els.searchInput.addEventListener("input", renderSidebar);
   els.exportBtn.addEventListener("click", (e) => {
