@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=61">
+  <link rel="stylesheet" href="./styles.css?v=62">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -274,6 +274,9 @@
           <div class="api-actions">
             <button id="solovGenKeyBtn" class="ghost-btn" type="button">建立 API key</button>
             <button id="solovCopyKeyBtn" class="ghost-btn" type="button">複製 API key</button>
+            <a class="ghost-btn" href="https://huggingface.co/C112a002/solov-ai-v2/resolve/main/solov-v2-q4_k_m.gguf" download>下載 Solov AI v2 模型（GGUF 約 1.83 GiB）</a>
+            <a class="ghost-btn" href="./solov-v2-server/start-solov-v2.sh" download>下載啟動腳本（macOS/Linux）</a>
+            <a class="ghost-btn" href="./solov-v2-server/start-solov-v2.bat" download>下載啟動腳本（Windows）</a>
           </div>
           <p class="field"><a href="./solovia-api.html" target="_blank" rel="noopener">Solovia 本機 API 說明頁</a></p>
           <label class="field check-field danger-check">
@@ -424,7 +427,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=61"></script>
+  <script type="module" src="./app.js?v=62"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>
