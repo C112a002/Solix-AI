@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solov AI v2 自己的裝置架伺服器</title>
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.7}code,pre{background:#f2f2f2;border-radius:6px}pre{padding:12px;overflow:auto}code{padding:1px 5px}</style></head>
+<body>
+<h1>Solov AI v2：用自己的裝置當伺服器</h1>
+<p>模型：Qwen2.5-3B + LoRA，GGUF 約 1.83 GiB，公開於
+<a href="https://huggingface.co/C112a002/solov-ai-v2">Hugging Face C112a002/solov-ai-v2</a>。
+需要 RAM 至少 4 GB 的電腦（Windows/macOS/Linux），或常開的家用主機。</p>
+<h2>步驟</h2>
+<ol>
+<li>在 Solix 設定「Solov AI v2 伺服器」點「建立 API key」，複製那把 key。</li>
+<li>下載一鍵腳本：<a href="./solov-v2-server/start-solov-v2.sh">macOS/Linux 版</a>／<a href="./solov-v2-server/start-solov-v2.bat">Windows 版</a>，把裡面的 <code>API_KEY</code> 換成你的 key 後執行。腳本會下載模型與 llama.cpp、啟動 API（本機 8080 埠），並用 Cloudflare Tunnel 開免費 https 通道。</li>
+<li>把 tunnel 印出的 <code>https://xxxx.trycloudflare.com</code> 位址填回 Solix 設定端點欄位，選 Solov AI v2 即可聊天。</li>
+</ol>
+<h2>手動啟動（已有 llama.cpp 時）</h2>
+<pre>llama-server -m solov-v2-q4_k_m.gguf --host 0.0.0.0 --port 8080 -c 4096 --api-key 你的key
+cloudflared tunnel --url http://localhost:8080</pre>
+<p>注意：裝置關機或腳本停止，網站就連不上；API key 不要公開，別人拿到就能用你的裝置生成。對話內容會傳到你自己的裝置，不經過第三方模型服務（tunnel 只轉發連線）。</p>
+</body></html>

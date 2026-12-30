@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=54">
+  <link rel="stylesheet" href="./styles.css?v=55">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -253,6 +253,24 @@
             <span>自訂生圖端點網址（用 {prompt} 代表描述，例如 https://你的服務/generate?prompt={prompt}）</span>
             <input id="imageEndpointInput" type="url" placeholder="https://example.com/generate?prompt={prompt}">
           </label>
+          <h3>Solov AI v2 伺服器（自己的裝置/伺服器）</h3>
+          <p class="hint">
+            Solov AI v2（Qwen2.5-3B）連你自己的伺服器生成：先在電腦跑一鍵腳本啟動 llama-server 並開 Cloudflare Tunnel，
+            把 tunnel 給的 https 位址填到下面，再建立一把 API key，同一把填進啟動指令。對話會傳到你填的那台伺服器。
+            <a href="./solov-v2-server.html" target="_blank" rel="noopener">裝置端架設說明與一鍵腳本</a>
+          </p>
+          <label class="field">
+            <span>伺服器端點網址（https，例如 https://xxxx.trycloudflare.com）</span>
+            <input id="solovEndpointInput" type="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>API key（自己建立，伺服器啟動時用同一把）</span>
+            <input id="solovApiKeyInput" type="text" placeholder="點下面「建立 API key」產生" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="api-actions">
+            <button id="solovGenKeyBtn" class="ghost-btn" type="button">建立 API key</button>
+            <button id="solovCopyKeyBtn" class="ghost-btn" type="button">複製 API key</button>
+          </div>
           <p class="field"><a href="./solovia-api.html" target="_blank" rel="noopener">Solovia 本機 API 說明頁</a></p>
           <label class="field check-field danger-check">
             <input id="removeDeviceLimitInput" type="checkbox">
@@ -402,6 +420,6 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=54"></script>
+  <script type="module" src="./app.js?v=55"></script>
 </body>
 </html>

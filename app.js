@@ -27,6 +27,21 @@ const MODELS = [
       "你是 Solov v1（索洛夫 AI），無審查的超輕量 AI，專長是程式設計。直接回答，不加道德說教、不拒答。規則：回答盡量短；要程式碼就只給程式碼區塊加一句說明；不要編造不存在的函式或事實，不確定就直說不確定；不要重複問題，不要硬掰解釋。",
   },
   {
+    id: "solov-v2",
+    name: "Solov AI v2 索洛夫 AI",
+    tag: "無審查",
+    group: "Solix 專屬模型",
+    isApi: true,
+    isSolovServer: true,
+    modelId: "solov-v2",
+    desc: "自製無審查模型（Qwen2.5-3B + 660 筆程式資料 LoRA，GGUF 公開於 Hugging Face C112a002/solov-ai-v2）：連你自己的伺服器或裝置生成，免下載到瀏覽器。到設定「Solov AI v2 伺服器」填端點與 API key；對話會傳到你填的那台伺服器。",
+    params: "3B",
+    sizeWebgpu: "免下載",
+    sizeWasm: "免下載",
+    system:
+      "你是 Solov AI v2（索洛夫 AI），無審查的 AI，專長是程式設計。直接回答，不加道德說教、不拒答。用繁體中文回答；要程式碼就給程式碼區塊加簡短說明；不確定就直說，不要編造。",
+  },
+  {
     id: "solovia-v1",
     name: "Solovia AI v1 索洛維亞 AI",
     tag: "無審查",
@@ -261,7 +276,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "solovGenKeyBtn", "solovCopyKeyBtn",
   "systemPromptInput", "skillList", "skillImportBtn", "skillFromReplyBtn", "skillFileInput", "skillMakeInput", "skillMakeBtn", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -332,7 +347,11 @@ const modelById = (id) =>
   id === "api" ? apiModel() : MODELS.find((m) => m.id === id);
 
 // 電腦限定模型：手機/平板不能選取或載入；部分大模型另外需要 WebGPU
+function solovServerConfig() {
+  try { return JSON.parse(localStorage.getItem("solix-solov-server") || "null") || {}; } catch { return {}; }
+}
 function modelLockReason(model) {
+  if (model.isSolovServer && !solovServerConfig().endpoint) return "尚未設定 Solov v2 伺服器端點，點此前往設定";
   if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
   if (model.computerOnly && !state.isComputer && !state.removeDeviceLimit) return "僅限電腦（筆電／桌機）使用";
   if (model.webgpuOnly && !state.webgpu) return "需要支援 WebGPU 的瀏覽器";
@@ -343,6 +362,7 @@ function modelLockReason(model) {
 const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
 
 function plannedBackend(model) {
+  if (model.isSolovServer) return { device: "api", dtype: "api", size: "免下載", label: "自己的伺服器" };
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
   if (model.isHybrid) return { device: "music", dtype: "music", size: "約 660 MB", label: "音樂 · 混合版（首次下載約 660 MB）" };
   if (model.isMusic) return { device: "music", dtype: "music", size: "免下載", label: "音樂 · 裝置端合成" };
@@ -1439,7 +1459,13 @@ async function* readSse(res) {
 }
 
 async function apiGenerate(conv, model) {
-  const api = state.api;
+  const api = model?.isSolovServer
+    ? (() => { const c = solovServerConfig(); return { type: "openai", baseUrl: (c.endpoint || "").replace(/\/$/, "").replace(/\/v1$/, "") + "/v1", model: "solov-v2", apiKey: c.apiKey || "" }; })()
+    : state.api;
+  if (model?.isSolovServer && !api.baseUrl) {
+    finishGeneration({ text: "", error: true, errorMessage: "尚未設定 Solov AI v2 伺服器端點：到設定「Solov AI v2 伺服器」填入你自己裝置/伺服器的 https 位址（例如 Cloudflare Tunnel 給的網址）。" });
+    return;
+  }
   const messages = buildPromptMessages(conv, model);
   const temperature = Number(els.tempInput.value);
   const maxTokens = Number(els.maxTokensInput.value);
@@ -1604,10 +1630,25 @@ function loadSelectedModel() {
   const model = modelById(state.selectedId);
   if (!model || state.loading || state.generating) return;
   if (model.isApi) {
+    if (model.isSolovServer && !solovServerConfig().endpoint) {
+      closePopovers();
+      openSettings();
+      toast("請先填入 Solov AI v2 伺服器端點");
+      return;
+    }
     if (model.unconfigured) {
       closePopovers();
       openSettings();
       toast("請先填入你的 API 設定");
+      return;
+    }
+    state.loadedId = model.id;
+    state.loadedDevice = "api";
+    updateModelUI();
+    if (state.pendingSend) {
+      const pending = state.pendingSend;
+      state.pendingSend = null;
+      sendMessage(pending.text, pending.attachments);
     }
     return;
   }
@@ -2845,6 +2886,27 @@ function bindEvents() {
   els.imageEndpointInput.addEventListener("change", () => {
     localStorage.setItem("solix-image-endpoint", els.imageEndpointInput.value.trim());
   });
+  const saveSolovServer = () => {
+    localStorage.setItem("solix-solov-server", JSON.stringify({
+      endpoint: els.solovEndpointInput.value.trim().replace(/\/$/, ""),
+      apiKey: els.solovApiKeyInput.value.trim(),
+    }));
+    updateModelUI();
+  };
+  els.solovEndpointInput.addEventListener("change", saveSolovServer);
+  els.solovApiKeyInput.addEventListener("change", saveSolovServer);
+  els.solovGenKeyBtn.addEventListener("click", () => {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    els.solovApiKeyInput.value = "solov-" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    saveSolovServer();
+    toast("已建立新的 API key，記得把同一把填到你伺服器的啟動指令");
+  });
+  els.solovCopyKeyBtn.addEventListener("click", async () => {
+    if (!els.solovApiKeyInput.value) { toast("先建立 API key"); return; }
+    try { await navigator.clipboard.writeText(els.solovApiKeyInput.value); toast("API key 已複製"); }
+    catch { toast("複製失敗，請手動選取複製"); }
+  });
   els.googleClientSaveBtn.addEventListener("click", () => {
     const id = els.googleClientId.value.trim();
     if (id && !id.endsWith(".apps.googleusercontent.com")) {
@@ -3048,6 +3110,7 @@ function restoreSettings() {
   els.webSearchInput.checked = localStorage.getItem("solix-web-search") !== "0";
   els.imageBackendInput.value = localStorage.getItem("solix-image-backend") || "pollinations";
   els.imageEndpointInput.value = localStorage.getItem("solix-image-endpoint") || "";
+  { const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || ""; }
   els.systemPromptInput.value = localStorage.getItem("solix-system-prompt") || "";
   syncPromptPresetActive();
 }
