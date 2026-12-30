@@ -3151,6 +3151,9 @@ function bindEvents() {
       await ragPut({ name: f.name, text, ts: Date.now() });
     }
     els.ragFileInput.value = ""; await loadRagDocs();
+  if (location.hostname === "c112a002.github.io") {
+    setTimeout(() => toast("Solix AI 已搬家到 solix-49b.pages.dev，之後更新都在新站"), 1200);
+  }
   if (localStorage.getItem("solix-loading-marker")) {
     localStorage.removeItem("solix-loading-marker");
     setTimeout(() => toast("上次載入模型未完成（可能記憶體不足），建議改選更小的模型"), 800);
