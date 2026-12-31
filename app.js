@@ -263,6 +263,21 @@ function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 }
 
+
+// Material Symbols (Google Fonts Icons, Apache-2.0, 可商用) 填色圖示，取代 emoji
+const MS_ICONS = {
+  pin: { vb: "0 0 24 24", d: "m16 12 2 2v2h-5v6l-1 1-1-1v-6H6v-2l2-2V5H7V3h10v2h-1Z" },
+  pinOutline: { vb: "0 0 24 24", d: "m16 12 2 2v2h-5v6l-1 1-1-1v-6H6v-2l2-2V5H7V3h10v2h-1Zm-7.15 2h6.3L14 12.85V5h-4v7.85Z" },
+  folder: { vb: "0 -960 960 960", d: "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h207q16 0 30.5 6t25.5 17l57 57h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H447l-80-80H160v480Z" },
+  music: { vb: "0 -960 960 960", d: "M400-120q-66 0-113-47t-47-113q0-66 47-113t113-47q23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47Z" },
+  play: { vb: "0 -960 960 960", d: "M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z" },
+  pause: { vb: "0 -960 960 960", d: "M600-200q-33 0-56.5-23.5T520-280v-400q0-33 23.5-56.5T600-760h80q33 0 56.5 23.5T760-680v400q0 33-23.5 56.5T680-200h-80Zm-320 0q-33 0-56.5-23.5T200-280v-400q0-33 23.5-56.5T280-760h80q33 0 56.5 23.5T440-680v400q0 33-23.5 56.5T360-200h-80Z" },
+};
+function msIcon(name, cls = "") {
+  const i = MS_ICONS[name]; if (!i) return "";
+  return `<svg class="ms-icon ${cls}" viewBox="${i.vb}" fill="currentColor" aria-hidden="true"><path d="${i.d}"/></svg>`;
+}
+
 const $ = (id) => document.getElementById(id);
 const els = {};
 [
@@ -412,7 +427,7 @@ function inlineMd(s) {
   return masked
     .replace(/!\[([^\]]*)\]\(((?:https?:|data:image\/)[^)\s]+)\)/g,
       '<img src="$2" alt="$1" class="gen-image" loading="lazy">')
-    .replace(/\[audio\]\((data:audio\/[^)\s]+)\)/g, '<div class="music-player"><button type="button" class="mp-play" aria-label="播放/暫停">▶</button><div class="mp-main"><div class="mp-title">Solo AI 音樂</div><div class="mp-wave"><span style="--h:35%"></span><span style="--h:55%"></span><span style="--h:80%"></span><span style="--h:45%"></span><span style="--h:95%"></span><span style="--h:60%"></span><span style="--h:40%"></span><span style="--h:75%"></span><span style="--h:100%"></span><span style="--h:50%"></span><span style="--h:65%"></span><span style="--h:85%"></span><span style="--h:42%"></span><span style="--h:70%"></span><span style="--h:92%"></span><span style="--h:58%"></span><span style="--h:38%"></span><span style="--h:78%"></span><span style="--h:88%"></span><span style="--h:48%"></span><span style="--h:66%"></span><span style="--h:98%"></span><span style="--h:52%"></span><span style="--h:72%"></span><span style="--h:44%"></span><span style="--h:82%"></span><span style="--h:62%"></span><span style="--h:90%"></span></div><div class="mp-row"><span class="mp-time">0:00 / 0:00</span><a class="mp-export" href="$1" download="solo-ai-music.wav">匯出音樂</a></div></div><audio src="$1" preload="metadata"></audio></div>')
+    .replace(/\[audio\]\((data:audio\/[^)\s]+)\)/g, '<div class="music-player"><button type="button" class="mp-play" aria-label="播放/暫停">' + msIcon("play") + '</button><div class="mp-main"><div class="mp-title">' + msIcon("music") + ' Solo AI 音樂</div><div class="mp-wave"><span style="--h:35%"></span><span style="--h:55%"></span><span style="--h:80%"></span><span style="--h:45%"></span><span style="--h:95%"></span><span style="--h:60%"></span><span style="--h:40%"></span><span style="--h:75%"></span><span style="--h:100%"></span><span style="--h:50%"></span><span style="--h:65%"></span><span style="--h:85%"></span><span style="--h:42%"></span><span style="--h:70%"></span><span style="--h:92%"></span><span style="--h:58%"></span><span style="--h:38%"></span><span style="--h:78%"></span><span style="--h:88%"></span><span style="--h:48%"></span><span style="--h:66%"></span><span style="--h:98%"></span><span style="--h:52%"></span><span style="--h:72%"></span><span style="--h:44%"></span><span style="--h:82%"></span><span style="--h:62%"></span><span style="--h:90%"></span></div><div class="mp-row"><span class="mp-time">0:00 / 0:00</span><a class="mp-export" href="$1" download="solo-ai-music.wav">匯出音樂</a></div></div><audio src="$1" preload="metadata"></audio></div>')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -751,10 +766,10 @@ function renderSidebar() {
     els.convList.appendChild(empty);
     return;
   }
-  const addLabel = (text) => {
+  const addLabel = (text, isHtml = false) => {
     const label = document.createElement("div");
     label.className = "conv-group-label";
-    label.textContent = text;
+    if (isHtml) label.innerHTML = text; else label.textContent = text;
     els.convList.appendChild(label);
   };
   const addItem = (conv) => {
@@ -765,12 +780,12 @@ function renderSidebar() {
     item.innerHTML = `
       <span class="conv-title"></span>
       <span class="conv-actions">
-        <button type="button" data-act="pin" aria-label="釘選/取消釘選" title="釘選">${conv.pinned ? "📌" : "📍"}</button>
-        <button type="button" data-act="move" aria-label="移到專案" title="移到專案">📁</button>
+        <button type="button" data-act="pin" aria-label="釘選/取消釘選" title="釘選">${msIcon(conv.pinned ? "pin" : "pinOutline")}</button>
+        <button type="button" data-act="move" aria-label="移到專案" title="移到專案">${msIcon("folder")}</button>
         <button type="button" data-act="rename" aria-label="重新命名">${icon("pen")}</button>
         <button type="button" data-act="delete" aria-label="刪除對話">${icon("trash")}</button>
       </span>`;
-    item.querySelector(".conv-title").textContent = (conv.pinned ? "📌 " : "") + conv.title;
+    item.querySelector(".conv-title").innerHTML = (conv.pinned ? msIcon("pin", "conv-pin-icon") : "") + escapeHtml(conv.title);
     item.title = conv.title;
     const open = () => {
       if (state.generating) { toast("生成中，請先停止再切換對話"); return; }
@@ -816,11 +831,11 @@ function renderSidebar() {
     els.convList.appendChild(item);
   };
   const pinned = list.filter((c) => c.pinned);
-  if (pinned.length) { addLabel("📌 釘選"); pinned.forEach(addItem); }
+  if (pinned.length) { addLabel(msIcon("pin") + " 釘選", true); pinned.forEach(addItem); }
   const projects = loadProjects();
   for (const p of projects) {
     const inProject = list.filter((c) => !c.pinned && c.projectId === p.id);
-    addLabel("📁 " + p.name + (inProject.length ? "" : "（空）"));
+    addLabel(msIcon("folder") + " " + escapeHtml(p.name) + (inProject.length ? "" : "（空）"), true);
     inProject.forEach(addItem);
   }
   const rest = list.filter((c) => !c.pinned && !projects.some((p) => p.id === c.projectId));
@@ -2326,7 +2341,7 @@ async function startGeneration(conv) {
         r.onload = () => resolve(r.result);
         r.readAsDataURL(wav);
       });
-      finishGeneration({ text: `🎵 ${prompt}\n\n[audio](${dataUrl})${hybridNote}`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
+      finishGeneration({ text: `${prompt}\n\n[audio](${dataUrl})${hybridNote}`, tokenCount: 0, elapsedMs: 0, tokensPerSecond: 0 });
     } catch (e) {
       finishGeneration({ text: "", error: true, errorMessage: "音樂生成失敗：" + e.message });
     }
@@ -2762,8 +2777,8 @@ document.addEventListener("timeupdate", (e) => {
   const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
   box.querySelector(".mp-wave").style.setProperty("--pct", pct + "%");
 }, true);
-document.addEventListener("play", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.add("playing"); b.querySelector(".mp-play").textContent="⏸";} }, true);
-document.addEventListener("pause", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.remove("playing"); b.querySelector(".mp-play").textContent="▶";} }, true);
+document.addEventListener("play", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.add("playing"); b.querySelector(".mp-play").innerHTML=msIcon("pause");} }, true);
+document.addEventListener("pause", (e) => { const b=e.target.closest?.(".music-player"); if(b){b.classList.remove("playing"); b.querySelector(".mp-play").innerHTML=msIcon("play");} }, true);
 document.addEventListener("loadedmetadata", (e) => { const b=e.target.closest?.(".music-player"); if(b) b.querySelector(".mp-time").textContent = "0:00 / " + fmtTime(e.target.duration); }, true);
 
 /* ---------- 語音輸入 ---------- */
@@ -2925,7 +2940,7 @@ function bindEvents() {
     projects.push({ id: "p" + Date.now().toString(36), name: name.trim().slice(0, 40) });
     saveProjects(projects);
     renderSidebar();
-    toast("專案已建立，用對話旁的 📁 把對話移進去");
+    toast("專案已建立，用對話旁的資料夾按鈕把對話移進去");
   });
   els.newChatBtn2.addEventListener("click", () => newConversation());
   els.searchInput.addEventListener("input", renderSidebar);
