@@ -23,7 +23,7 @@ class ViewController: UIViewController {
         webView.backgroundColor = .clear
         view.addSubview(webView)
 
-        if let url = URL(string: "https://c112a002.github.io/Solix-AI/") {
+        if let url = URL(string: "https://solix-49b.pages.dev/") {
             webView.load(URLRequest(url: url))
         }
     }

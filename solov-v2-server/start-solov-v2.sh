@@ -36,7 +36,7 @@ if [ -x "$CFBIN" ]; then
     echo "$line"
     URL=$(echo "$line" | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | head -1)
     if [ -n "$URL" ]; then
-      LINK="https://c112a002.github.io/Solix-AI/?solov_endpoint=$URL&solov_key=$API_KEY"
+      LINK="https://solix-49b.pages.dev/?solov_endpoint=$URL&solov_key=$API_KEY"
       echo "端點：$URL"
       echo "開啟這個連結會自動填好：$LINK"
       (command -v open >/dev/null && open "$LINK") || (command -v xdg-open >/dev/null && xdg-open "$LINK") || true
