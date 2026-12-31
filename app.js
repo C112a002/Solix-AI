@@ -3409,7 +3409,7 @@ function restoreSettings() {
   els.imageBackendInput.value = localStorage.getItem("solix-image-backend") || "pollinations";
   els.imageEndpointInput.value = localStorage.getItem("solix-image-endpoint") || "";
   { const q = new URLSearchParams(location.search);
-    if (q.get("solov_endpoint")) localStorage.setItem("solix-solov-server", JSON.stringify({ endpoint: q.get("solov_endpoint"), apiKey: q.get("solov_key") || solovServerConfig().apiKey || "" }));
+    if (q.get("solov_endpoint")) { const prev = solovServerConfig(); localStorage.setItem("solix-solov-server", JSON.stringify({ ...prev, endpoint: q.get("solov_endpoint"), apiKey: q.get("solov_key") || prev.apiKey || "" })); }
     const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || ""; els.serverAllInput.checked = Boolean(c.allModels); els.serverModelInput.value = c.modelName || "";
     if (q.get("solov_endpoint")) toast("已自動填入 Solov AI v2 伺服器端點"); }
   { const s = JSON.parse(localStorage.getItem("solix-solo") || "{}");
