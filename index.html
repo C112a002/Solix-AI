@@ -17,7 +17,7 @@
   <meta property="og:description" content="模型跑在你的裝置上，免後端、免 API Key、可離線。">
   <meta property="og:image" content="./og-image.png">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="./styles.css?v=72">
+  <link rel="stylesheet" href="./styles.css?v=73">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -262,12 +262,22 @@
             <span>自訂生圖端點網址（用 {prompt} 代表描述，例如 https://你的服務/generate?prompt={prompt}）</span>
             <input id="imageEndpointInput" type="url" placeholder="https://example.com/generate?prompt={prompt}">
           </label>
-          <h3>Solov AI v2 伺服器（自己的裝置/伺服器）</h3>
+          <h3>自訂伺服器（自己的裝置/伺服器，所有模型可用）</h3>
           <p class="hint">
-            Solov AI v2（Qwen2.5-3B）連你自己的伺服器生成：先在電腦跑一鍵腳本啟動 llama-server 並開 Cloudflare Tunnel，
-            把 tunnel 給的 https 位址填到下面，再建立一把 API key，同一把填進啟動指令。對話會傳到你填的那台伺服器。
+            任何 OpenAI 相容伺服器都能接（llama-server、Ollama、LM Studio…）：在電腦跑一鍵腳本啟動並開 Cloudflare Tunnel，
+            把 tunnel 給的 https 位址填到下面，再建立一把 API key，同一把填進啟動指令。勾選「所有文字模型」後，
+            Solov v1、Qwen、SmolLM2、Llama 等文字模型全部改連這台伺服器生成，免下載到瀏覽器、免裝置限制（實際跑哪個模型由你的伺服器決定）。
+            對話會傳到你填的那台伺服器。
             <a href="./solov-v2-server.html" target="_blank" rel="noopener">裝置端架設說明與一鍵腳本</a>
           </p>
+          <label class="field check-field">
+            <input id="serverAllInput" type="checkbox">
+            <span>所有文字模型都改連這台伺服器（免下載；不勾則只有 Solov AI v2 連伺服器）</span>
+          </label>
+          <label class="field">
+            <span>伺服器模型名稱（選填，留空用所選模型代號；llama-server/Ollama 需與伺服器載入的模型名一致時填）</span>
+            <input id="serverModelInput" type="text" placeholder="例如 solov-v2 / qwen2.5:3b" autocomplete="off" spellcheck="false">
+          </label>
           <label class="field">
             <span>伺服器端點網址（https，例如 https://xxxx.trycloudflare.com）</span>
             <input id="solovEndpointInput" type="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" spellcheck="false">
@@ -455,7 +465,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=72"></script>
+  <script type="module" src="./app.js?v=73"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>

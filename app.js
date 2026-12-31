@@ -292,7 +292,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "solovGenKeyBtn", "solovCopyKeyBtn", "solovTestBtn", "solovConnStatus", "soloTempoInput", "soloTempoOut", "soloLenInput", "soloLenOut", "soloTimbreInput", "ragImportBtn", "ragClearBtn", "ragFileInput", "ragStatus", "copyMdBtn", "exportHtmlBtn",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "serverAllInput", "serverModelInput", "solovGenKeyBtn", "solovCopyKeyBtn", "solovTestBtn", "solovConnStatus", "soloTempoInput", "soloTempoOut", "soloLenInput", "soloLenOut", "soloTimbreInput", "ragImportBtn", "ragClearBtn", "ragFileInput", "ragStatus", "copyMdBtn", "exportHtmlBtn",
   "systemPromptInput", "skillList", "skillImportBtn", "skillFromReplyBtn", "skillFileInput", "skillMakeInput", "skillMakeBtn", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -366,7 +366,14 @@ const modelById = (id) =>
 function solovServerConfig() {
   try { return JSON.parse(localStorage.getItem("solix-solov-server") || "null") || {}; } catch { return {}; }
 }
+// 所有文字模型改連自己的伺服器/裝置（設定勾選後）：免下載、免裝置限制
+function serverRouted(model) {
+  if (!model || model.isApi || model.isMusic || model.isImage) return false;
+  const c = solovServerConfig();
+  return Boolean(c.allModels && c.endpoint);
+}
 function modelLockReason(model) {
+  if (serverRouted(model)) return null;
   if (model.isSolovServer && !solovServerConfig().endpoint) return "尚未設定 Solov v2 伺服器端點，點此前往設定";
   if (model.isApi && model.unconfigured) return "尚未設定 API，點此前往設定";
   if (model.computerOnly && !state.isComputer && !state.removeDeviceLimit) return "僅限電腦（筆電／桌機）使用";
@@ -378,7 +385,7 @@ function modelLockReason(model) {
 const activeConv = () => state.conversations.find((c) => c.id === state.activeId) || null;
 
 function plannedBackend(model) {
-  if (model.isSolovServer) return { device: "api", dtype: "api", size: "免下載", label: "自己的伺服器" };
+  if (model.isSolovServer || serverRouted(model)) return { device: "api", dtype: "api", size: "免下載", label: "自己的伺服器" };
   if (model.isApi) return { device: "api", dtype: "api", size: "免下載", label: "自備 API" };
   if (model.isHybrid) return { device: "music", dtype: "music", size: "約 660 MB", label: "音樂 · 混合版（首次下載約 660 MB）" };
   if (model.isMusic) return { device: "music", dtype: "music", size: "免下載", label: "音樂 · 裝置端合成" };
@@ -1032,6 +1039,7 @@ function startEditMessage(wrap, conv, index) {
 function modelStatus() {
   const model = modelById(state.selectedId);
   if (!model) return { dot: "dot-wait", text: "選擇模型" };
+  if (serverRouted(model)) return { dot: "dot-ready", text: `${model.name} · 自己的伺服器已就緒（免下載）` };
   if (model.isApi) {
     return model.unconfigured
       ? { dot: "dot-wait", text: "自備 API（尚未設定）" }
@@ -1078,7 +1086,7 @@ function updateModelUI() {
   els.modelStatusText.textContent = status.text;
 
   const isApiReady = Boolean(model?.isApi && !model.unconfigured);
-  const ready = model && (state.loadedId === model.id || isApiReady) && !state.loading;
+  const ready = model && (state.loadedId === model.id || isApiReady || serverRouted(model)) && !state.loading;
   els.loadBanner.hidden = Boolean(ready);
   if (state.backendLabel) {
     els.backendText.textContent = model?.isApi && !model.unconfigured
@@ -1552,8 +1560,9 @@ async function* readSse(res) {
 }
 
 async function apiGenerate(conv, model) {
-  const api = model?.isSolovServer
-    ? (() => { const c = solovServerConfig(); const ep = (c.endpoint || "").trim().replace(/\/+$/, "").replace(/\/v1\/chat\/completions$/, "").replace(/\/chat\/completions$/, "").replace(/\/v1$/, ""); return { type: "openai", baseUrl: ep ? ep + "/v1" : "", model: "solov-v2", apiKey: c.apiKey || "" }; })()
+  const useServer = model?.isSolovServer || serverRouted(model);
+  const api = useServer
+    ? (() => { const c = solovServerConfig(); const ep = (c.endpoint || "").trim().replace(/\/+$/, "").replace(/\/v1\/chat\/completions$/, "").replace(/\/chat\/completions$/, "").replace(/\/v1$/, ""); return { type: "openai", baseUrl: ep ? ep + "/v1" : "", model: (c.modelName || "").trim() || (model?.isSolovServer ? "solov-v2" : model.id), apiKey: c.apiKey || "" }; })()
     : state.api;
   if (model?.isSolovServer && !api.baseUrl) {
     finishGeneration({ text: "", error: true, errorMessage: "尚未設定 Solov AI v2 伺服器端點：到設定「Solov AI v2 伺服器」填入你自己裝置/伺服器的 https 位址（例如 Cloudflare Tunnel 給的網址）。" });
@@ -1727,6 +1736,11 @@ function killWorker() {
 function loadSelectedModel() {
   const model = modelById(state.selectedId);
   if (!model || state.loading || state.generating) return;
+  if (serverRouted(model)) {
+    state.loadedId = model.id; state.loadedDevice = "api"; updateModelUI();
+    if (state.pendingSend) { const p = state.pendingSend; state.pendingSend = null; sendMessage(p.text, p.attachments); }
+    return;
+  }
   if (model.isApi) {
     if (model.isSolovServer && !solovServerConfig().endpoint) {
       closePopovers();
@@ -2398,7 +2412,7 @@ async function startGeneration(conv) {
     finishGeneration({ text: "", error: true, errorMessage: "生圖失敗（免費額度限制或網路問題），請稍等一分鐘再試。" });
     return;
   }
-  if (model?.isApi) {
+  if (model?.isApi || serverRouted(model)) {
     apiGenerate(conv, model);
     return;
   }
@@ -3124,6 +3138,8 @@ function bindEvents() {
   });
   const saveSolovServer = () => {
     localStorage.setItem("solix-solov-server", JSON.stringify({
+      allModels: els.serverAllInput.checked,
+      modelName: els.serverModelInput.value.trim(),
       endpoint: els.solovEndpointInput.value.trim().replace(/\/$/, ""),
       apiKey: els.solovApiKeyInput.value.trim(),
     }));
@@ -3131,6 +3147,8 @@ function bindEvents() {
   };
   els.solovEndpointInput.addEventListener("change", saveSolovServer);
   els.solovApiKeyInput.addEventListener("change", saveSolovServer);
+  els.serverAllInput.addEventListener("change", saveSolovServer);
+  els.serverModelInput.addEventListener("change", saveSolovServer);
   els.solovGenKeyBtn.addEventListener("click", () => {
     const bytes = new Uint8Array(24);
     crypto.getRandomValues(bytes);
@@ -3152,7 +3170,7 @@ function bindEvents() {
       const base = c.endpoint.replace(/\/$/, "").replace(/\/v1(\/chat\/completions)?$/, "");
       const res = await fetch(base + "/v1/models", { headers: c.apiKey ? { Authorization: "Bearer " + c.apiKey } : {} });
       const ms = Math.round(performance.now() - t0);
-      els.solovConnStatus.textContent = res.ok ? `連線成功，延遲約 ${ms} ms，可以選 Solov AI v2 聊天了。`
+      els.solovConnStatus.textContent = res.ok ? `連線成功，延遲約 ${ms} ms，可以開始聊天了。`
         : `伺服器有回應但狀態 ${res.status}（延遲 ${ms} ms）：多半是 API key 不一致，確認網站與啟動指令同一把。`;
     } catch { els.solovConnStatus.textContent = "連不上：確認電腦腳本還在跑、tunnel 位址沒過期（重啟腳本會換新位址）。"; }
   });
@@ -3392,7 +3410,7 @@ function restoreSettings() {
   els.imageEndpointInput.value = localStorage.getItem("solix-image-endpoint") || "";
   { const q = new URLSearchParams(location.search);
     if (q.get("solov_endpoint")) localStorage.setItem("solix-solov-server", JSON.stringify({ endpoint: q.get("solov_endpoint"), apiKey: q.get("solov_key") || solovServerConfig().apiKey || "" }));
-    const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || "";
+    const c = solovServerConfig(); els.solovEndpointInput.value = c.endpoint || ""; els.solovApiKeyInput.value = c.apiKey || ""; els.serverAllInput.checked = Boolean(c.allModels); els.serverModelInput.value = c.modelName || "";
     if (q.get("solov_endpoint")) toast("已自動填入 Solov AI v2 伺服器端點"); }
   { const s = JSON.parse(localStorage.getItem("solix-solo") || "{}");
     els.soloTempoInput.value = s.tempo || 100; els.soloLenInput.value = s.len || 30; els.soloTimbreInput.value = s.timbre || "auto";
