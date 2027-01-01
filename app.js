@@ -292,7 +292,7 @@ const els = {};
   "genSettingsBtn", "modelBtn", "modelBtnDot", "modelBtnName", "modelMenu",
   "modelOptions", "modelMenuStatus", "loadBtn", "unloadBtn", "clearCacheBtn",
   "charCount", "micBtn", "stopBtn", "sendBtn", "settingsModal", "closeSettingsBtn",
-  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "serverAllInput", "serverModelInput", "solovGenKeyBtn", "solovCopyKeyBtn", "solovTestBtn", "solovConnStatus", "soloTempoInput", "soloTempoOut", "soloLenInput", "soloLenOut", "soloTimbreInput", "ragImportBtn", "ragClearBtn", "ragFileInput", "ragStatus", "copyMdBtn", "exportHtmlBtn",
+  "themeSegmented", "tempInput", "tempOut", "maxTokensInput", "idleUnloadInput", "removeDeviceLimitInput", "webSearchInput", "imageBackendInput", "imageEndpointInput", "solovEndpointInput", "solovApiKeyInput", "serverAllInput", "serverModelInput", "solovGenKeyBtn", "solovCopyKeyBtn", "solovTestBtn", "solovConnStatus", "soloTempoInput", "soloTempoOut", "soloLenInput", "soloLenOut", "soloTimbreInput", "ragImportBtn", "ragClearBtn", "ragFileInput", "ragStatus", "sourceTitleInput", "sourceTextInput", "sourceAddTextBtn", "sourceUrlInput", "sourceAddUrlBtn", "sourceList", "copyMdBtn", "exportHtmlBtn",
   "systemPromptInput", "skillList", "skillImportBtn", "skillFromReplyBtn", "skillFileInput", "skillMakeInput", "skillMakeBtn", "devKind", "devBackend", "devWebgpu", "devMemory", "devCores",
   "recommendText", "exportAllBtn", "importBtn", "clearAllBtn", "fileInput",
   "importInput", "toast",
@@ -2245,22 +2245,47 @@ function ragDb() { return new Promise((res, rej) => { const r = indexedDB.open("
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function ragPut(doc) { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").add(doc); tx.oncomplete = res; }); }
 async function ragClear() { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").clear(); tx.oncomplete = res; }); }
+async function ragUpdate(key, doc) { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").put(doc, key); tx.oncomplete = res; }); }
+async function ragDelete(key) { const db = await ragDb(); return new Promise((res) => { const tx = db.transaction("docs", "readwrite"); tx.objectStore("docs").delete(key); tx.oncomplete = res; }); }
 async function loadRagDocs() { try { const db = await ragDb();
   ragDocs = await new Promise((res) => { const out = []; const cur = db.transaction("docs").objectStore("docs").openCursor();
-    cur.onsuccess = () => { const c = cur.result; if (c) { out.push(c.value); c.continue(); } else res(out); }; cur.onerror = () => res(out); });
-  if (els.ragStatus) els.ragStatus.textContent = ragDocs.length ? `本機庫有 ${ragDocs.length} 份文件，提問時自動檢索。` : "本機庫目前是空的。";
+    cur.onsuccess = () => { const c = cur.result; if (c) { out.push({ ...c.value, _key: c.key }); c.continue(); } else res(out); }; cur.onerror = () => res(out); });
+  const on = ragDocs.filter((d) => d.enabled !== false).length;
+  if (els.ragStatus) els.ragStatus.textContent = ragDocs.length ? `共有 ${ragDocs.length} 份來源（啟用 ${on} 份），提問時自動檢索。` : "尚未添加來源。";
+  renderSourceList();
 } catch { ragDocs = []; } }
+function renderSourceList() {
+  if (!els.sourceList) return;
+  els.sourceList.innerHTML = "";
+  for (const d of ragDocs) {
+    const row = document.createElement("div"); row.className = "source-row";
+    const label = document.createElement("label"); label.className = "source-name";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = d.enabled !== false;
+    cb.addEventListener("change", async () => { d.enabled = cb.checked; const { _key, ...doc } = d; await ragUpdate(_key, doc); await loadRagDocs(); });
+    const span = document.createElement("span");
+    span.textContent = `${d.name}（${Math.round((d.text || "").length / 100) / 10}k 字${d.kind ? "・" + d.kind : ""}）`;
+    label.append(cb, span);
+    const del = document.createElement("button"); del.type = "button"; del.className = "ghost-btn small danger"; del.textContent = "刪除";
+    del.addEventListener("click", async () => { await ragDelete(d._key); await loadRagDocs(); toast("來源已刪除"); });
+    row.append(label, del); els.sourceList.appendChild(row);
+  }
+}
 function ragContext(query) {
   if (!ragDocs.length || !query) return "";
   const terms = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2))];
   if (!terms.length) return "";
   const scored = [];
-  for (const d of ragDocs) for (let i = 0; i < d.text.length; i += 600) {
+  for (const d of ragDocs.filter((x) => x.enabled !== false)) for (let i = 0; i < d.text.length; i += 600) {
     const chunk = d.text.slice(i, i + 900); const low = chunk.toLowerCase();
     const score = terms.reduce((s, t) => s + (low.includes(t) ? 1 : 0), 0);
     if (score) scored.push({ score, name: d.name, chunk });
   }
-  return scored.sort((a, b) => b.score - a.score).slice(0, 3).map((s) => `【${s.name}】${s.chunk}`).join("\n\n").slice(0, 1800);
+  if (!scored.length) {
+    // 總結/介紹類問題沒有關鍵字命中時，給每份啟用來源的開頭段落
+    return ragDocs.filter((x) => x.enabled !== false).slice(0, 3)
+      .map((d) => `【來源：${d.name}】${(d.text || "").slice(0, 600)}`).join("\n\n").slice(0, 1800);
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, 4).map((s) => `【來源：${s.name}】${s.chunk}`).join("\n\n").slice(0, 2400);
 }
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
@@ -2273,7 +2298,7 @@ function buildPromptMessages(conv, model) {
   }
   const lastQ = [...conv.messages].reverse().find((m) => m.role === "user")?.content || "";
   const rag = isSolovModel ? "" : ragContext(lastQ);
-  if (rag) system += `\n\n以下是使用者本機文件庫檢索到的相關段落，回答時優先依據：\n${rag}`;
+  if (rag) system += `\n\n以下是使用者添加的來源中檢索到的相關段落。回答時優先依據來源，引用時標明【來源：名稱】；來源沒寫的不要編造，說明來源未提及：\n${rag}`;
   if (state.webContext && !isSolovModel) {
     system += `\n\n以下是剛從網路查到的參考資料，回答時優先依據這些資料，程式碼要正確可用，不要提及你是查了資料才知道：\n${state.webContext}`;
   }
@@ -3183,7 +3208,30 @@ function bindEvents() {
       const text = (await f.text()).slice(0, 200000);
       await ragPut({ name: f.name, text, ts: Date.now() });
     }
-    els.ragFileInput.value = ""; await loadRagDocs();
+    els.ragFileInput.value = ""; await loadRagDocs(); toast("來源已加入，AI 回答時會先檢索");
+  });
+  els.sourceAddTextBtn.addEventListener("click", async () => {
+    const text = els.sourceTextInput.value.trim();
+    if (!text) { toast("先貼上來源內容"); return; }
+    await ragPut({ name: els.sourceTitleInput.value.trim() || "貼上文字", text: text.slice(0, 200000), kind: "文字", enabled: true, ts: Date.now() });
+    els.sourceTitleInput.value = ""; els.sourceTextInput.value = "";
+    await loadRagDocs(); toast("文字來源已加入");
+  });
+  els.sourceAddUrlBtn.addEventListener("click", async () => {
+    const url = els.sourceUrlInput.value.trim();
+    if (!/^https?:\/\//.test(url)) { toast("請填完整網址（https:// 開頭）"); return; }
+    els.ragStatus.textContent = "抓取網頁中…";
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const html = await res.text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      doc.querySelectorAll("script,style,noscript,nav,footer,header").forEach((n) => n.remove());
+      const text = (doc.body?.innerText || "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 200000);
+      if (text.length < 50) throw new Error("empty");
+      await ragPut({ name: doc.title || url, text, kind: "網頁", enabled: true, ts: Date.now() });
+      els.sourceUrlInput.value = ""; await loadRagDocs(); toast("網頁來源已加入");
+    } catch { els.ragStatus.textContent = "抓不到這個網頁（網站擋跨站抓取或內容太少），請複製文字改用「貼上文字來源」。"; }
   if (location.hostname === "c112a002.github.io") {
     setTimeout(() => toast("Solix AI 已搬家到 solix-49b.pages.dev，之後更新都在新站"), 1200);
   }

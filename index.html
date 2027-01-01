@@ -17,7 +17,7 @@
   <meta property="og:description" content="模型跑在你的裝置上，免後端、免 API Key、可離線。">
   <meta property="og:image" content="./og-image.png">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="./styles.css?v=74">
+  <link rel="stylesheet" href="./styles.css?v=75">
   <script>
     // 在繪製前先套用主題，避免閃爍
     (function () {
@@ -426,14 +426,23 @@
             <select id="soloTimbreInput"><option value="auto">自動（每首隨機）</option><option value="triangle">鋼琴</option><option value="sine">柔和正弦</option><option value="square">電玩方波</option><option value="sawtooth">鋸齒合成</option></select></label>
         </section>
         <section>
-          <h3>本機文件庫（RAG）</h3>
-          <p class="hint">上傳文字文件存在這台裝置（IndexedDB），提問時自動找相關段落塞進提示，不上雲端。</p>
+          <h3>來源（讓 AI 先學習）</h3>
+          <p class="hint">像 NotebookLM 一樣添加來源：上傳文件、貼上文字或加入網頁，AI 回答前會先檢索來源裡的相關段落，優先依據來源回答並標明出處。來源只存在這台裝置（IndexedDB），不上雲端；可逐份啟用/停用。</p>
           <div class="data-actions">
-            <button id="ragImportBtn" class="ghost-btn" type="button">上傳文件到本機庫</button>
-            <button id="ragClearBtn" class="ghost-btn danger" type="button">清空文件庫</button>
+            <button id="ragImportBtn" class="ghost-btn" type="button">上傳文件來源</button>
+            <button id="ragClearBtn" class="ghost-btn danger" type="button">清空全部來源</button>
           </div>
           <input id="ragFileInput" type="file" multiple accept=".txt,.md,.json,.csv,.log" hidden>
+          <label class="field"><span>貼上文字來源（標題）</span>
+            <input id="sourceTitleInput" type="text" placeholder="例如：產品規格、課程筆記"></label>
+          <label class="field"><span>來源內容</span>
+            <textarea id="sourceTextInput" rows="4" placeholder="把要讓 AI 學習的文字貼在這裡"></textarea></label>
+          <div class="data-actions"><button id="sourceAddTextBtn" class="ghost-btn" type="button">加入文字來源</button></div>
+          <label class="field"><span>網頁來源網址（抓取公開網頁文字；部分網站擋跨站抓取，失敗請改貼文字）</span>
+            <input id="sourceUrlInput" type="url" placeholder="https://example.com/article"></label>
+          <div class="data-actions"><button id="sourceAddUrlBtn" class="ghost-btn" type="button">加入網頁來源</button></div>
           <p class="hint" id="ragStatus"></p>
+          <div id="sourceList" class="source-list"></div>
         </section>
         <section>
           <h3>資料</h3>
@@ -465,7 +474,7 @@
   <input id="importInput" type="file" accept=".json,application/json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=74"></script>
+  <script type="module" src="./app.js?v=75"></script>
   <input id="photoInput" type="file" multiple accept="image/*" hidden>
 </body>
 </html>
