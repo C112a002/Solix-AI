@@ -1,43 +1,43 @@
 name: Build Windows x64 exe
 
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - "desktop/solix_desktop.py"
-      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+  push:
+    paths:
+      - "desktop/solix_desktop.py"
+      - ".github/workflows/build-windows.yml"
 
 permissions:
-  contents: write
+  contents: write
 
 jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install dependencies
-        run: pip install pywebview pyinstaller
-      - name: Build exe
-        run: pyinstaller --onefile --windowed --name SolixAI desktop/solix_desktop.py
-      - name: Smoke test exe (CLI)
-        shell: pwsh
-        run: |
-          .\dist\SolixAI.exe --cli
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SolixAI-windows-x64
-          path: dist/SolixAI.exe
-      - name: Publish release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view windows-v1 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create windows-v1 dist/SolixAI.exe --title "Solix AI Windows x64 桌面版" --notes "Windows x64 桌面版 exe：以 WebView2 載入最新版 Solix AI 網站（solix-49b.pages.dev），功能與網站同步，免安裝。需要網路載入網站與模型。"
-          } else {
-            gh release upload windows-v1 dist/SolixAI.exe --clobber
-          }
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pywebview pyinstaller
+      - name: Build exe
+        run: pyinstaller --onefile --windowed --name SolixAI desktop/solix_desktop.py
+      - name: Smoke test exe (CLI)
+        shell: pwsh
+        run: |
+          .\dist\SolixAI.exe --cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SolixAI-windows-x64
+          path: dist/SolixAI.exe
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view windows-v1 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows-v1 dist/SolixAI.exe --title "Solix AI Windows x64 桌面版" --notes "Windows x64 桌面版 exe：以 WebView2 載入最新版 Solix AI 網站（solix-49b.pages.dev），功能與網站同步，免安裝。需要網路載入網站與模型。"
+          } else {
+            gh release upload windows-v1 dist/SolixAI.exe --clobber
+          }
