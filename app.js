@@ -2271,21 +2271,36 @@ function renderSourceList() {
   }
 }
 function ragContext(query) {
-  if (!ragDocs.length || !query) return "";
-  const terms = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2))];
-  if (!terms.length) return "";
+  const enabled = ragDocs.filter((x) => x.enabled !== false);
+  if (!enabled.length || !query) return "";
+  // 中文沒有空白分詞：CJK 連續字串拆成雙字詞（bigram）比對，拉丁/數字詞照舊
+  const terms = new Set();
+  for (const run of query.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
+    if (/^[\u3400-\u9fff\uf900-\ufaff]+$/.test(run)) {
+      if (run.length === 1) terms.add(run);
+      for (let i = 0; i + 2 <= run.length; i++) terms.add(run.slice(i, i + 2));
+    } else if (run.length >= 2) terms.add(run);
+  }
   const scored = [];
-  for (const d of ragDocs.filter((x) => x.enabled !== false)) for (let i = 0; i < d.text.length; i += 600) {
+  if (terms.size) for (const d of enabled) for (let i = 0; i < (d.text || "").length; i += 600) {
     const chunk = d.text.slice(i, i + 900); const low = chunk.toLowerCase();
-    const score = terms.reduce((s, t) => s + (low.includes(t) ? 1 : 0), 0);
-    if (score) scored.push({ score, name: d.name, chunk });
+    let score = 0;
+    for (const t of terms) if (low.includes(t)) score++;
+    if (score) scored.push({ score, name: d.name, chunk, start: i });
   }
   if (!scored.length) {
     // 總結/介紹類問題沒有關鍵字命中時，給每份啟用來源的開頭段落
-    return ragDocs.filter((x) => x.enabled !== false).slice(0, 3)
+    return enabled.slice(0, 3)
       .map((d) => `【來源：${d.name}】${(d.text || "").slice(0, 600)}`).join("\n\n").slice(0, 1800);
   }
-  return scored.sort((a, b) => b.score - a.score).slice(0, 4).map((s) => `【來源：${s.name}】${s.chunk}`).join("\n\n").slice(0, 2400);
+  // 依分數取段落，但跳過與已選段落同來源且位置重疊者，避免同一段重複佔滿上限
+  const picked = [];
+  for (const s of scored.sort((a, b) => b.score - a.score)) {
+    if (picked.length >= 4) break;
+    if (picked.some((p) => p.name === s.name && Math.abs(p.start - s.start) < 900)) continue;
+    picked.push(s);
+  }
+  return picked.map((s) => `【來源：${s.name}】${s.chunk}`).join("\n\n").slice(0, 2400);
 }
 function buildPromptMessages(conv, model) {
   const custom = els.systemPromptInput.value.trim();
