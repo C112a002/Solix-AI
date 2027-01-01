@@ -3232,6 +3232,7 @@ function bindEvents() {
       await ragPut({ name: doc.title || url, text, kind: "網頁", enabled: true, ts: Date.now() });
       els.sourceUrlInput.value = ""; await loadRagDocs(); toast("網頁來源已加入");
     } catch { els.ragStatus.textContent = "抓不到這個網頁（網站擋跨站抓取或內容太少），請複製文字改用「貼上文字來源」。"; }
+  });
   if (location.hostname === "c112a002.github.io") {
     setTimeout(() => toast("Solix AI 已搬家到 solix-49b.pages.dev，之後更新都在新站"), 1200);
   }
@@ -3239,8 +3240,7 @@ function bindEvents() {
     localStorage.removeItem("solix-loading-marker");
     setTimeout(() => toast("上次載入模型未完成（可能記憶體不足），建議改選更小的模型"), 800);
   }
-  navigator.storage?.persist?.().catch(() => {}); toast("文件已存入本機庫");
-  });
+  navigator.storage?.persist?.().catch(() => {});
   els.ragClearBtn.addEventListener("click", async () => { await ragClear(); await loadRagDocs(); toast("本機文件庫已清空"); });
   els.copyMdBtn.addEventListener("click", async () => {
     const conv = activeConv(); if (!conv) return;
